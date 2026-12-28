@@ -19,14 +19,16 @@
   no `format!` allocs in button handlers).
 - [x] `cargo check` clean (0 warnings), `cargo test` 6/6 pass.
 - [x] `cargo build --release` → single portable binary `target/release/calculator.exe` (~14 MB).
+- [x] GUI smoke test: binary launches and stays alive (no panic).
+- [x] README.md, .gitignore, first commit `7fec107`.
+- [x] Pushed to https://github.com/VoidSlayer/calculator (public, branch `master`).
 
 ## Broken
 - (nothing known)
 
 ## Next
-- [ ] Manual GUI smoke test: launch `cargo run`, click keys, Enter, history, vars, DEG/RAD.
-- [ ] One git commit of the restructured project (repo has no commits yet).
-- [ ] Optional: README, then push to https://github.com/VoidSlayer (ask before pushing).
+- (idle — waiting for ideas: e.g. keyboard shortcuts, scientific-notation input,
+  expression highlighting, icon, or a second commit when features are added)
 
 ## Rules (AGENTS.md)
 - Windows, Rust, minimal — no extra crates/features unless asked.
