@@ -1,12 +1,14 @@
-//! calculator — a small scientific calculator written in pure Rust.
-//!
-//! - [`engine`]: expression lexer/parser/evaluator (no dependencies)
-//! - [`repl`]: interactive terminal REPL
-//! - [`gui`]: GUI front-end (egui/eframe)
+//! calculator — a gen-Z math suite: expressions, calculus, matrices,
+//! graphing, fractals. Written in Rust, made with AI assistance.
 
+pub mod calc;
+pub mod diff;
 pub mod engine;
+pub mod field;
 pub mod gui;
+pub mod plot;
 pub mod repl;
+pub mod theme;
 
 use std::collections::HashMap;
 
@@ -25,9 +27,13 @@ impl Calc {
     }
 
     /// Evaluate an expression in the current variable/angle-mode context.
-    pub fn eval(&self, input: &str) -> Result<f64, engine::CalcError> {
-        let tokens = engine::tokenize(input)?;
-        engine::Parser::parse(tokens, &self.vars, self.deg_mode)
+    pub fn eval(&self, input: &str) -> Result<engine::Value, engine::CalcError> {
+        engine::evaluate(input, &self.vars, self.deg_mode)
+    }
+
+    /// Evaluate an expression that must be a number.
+    pub fn eval_num(&self, input: &str) -> Result<f64, engine::CalcError> {
+        engine::evaluate_num(input, &self.vars, self.deg_mode)
     }
 
     /// Store a variable (lowercased name).
