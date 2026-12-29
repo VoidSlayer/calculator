@@ -14,11 +14,11 @@ impl CalcApp {
             for (i, plot) in self.plots.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(format!("f{}(x) = ", i + 1)).color(pal.muted));
-                    let resp = ui.add_sized(
-                        egui::vec2(320.0, 32.0),
+                    let resp = ui.add(
                         egui::TextEdit::singleline(&mut plot.expr)
                             .font(egui::FontId::monospace(15.0))
-                            .hint_text("sin(x) * x"),
+                            .hint_text("sin(x) * x")
+                            .desired_width(ui.available_width().min(320.0)),
                     );
                     if resp.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
                         needs_sync = true;
@@ -31,7 +31,7 @@ impl CalcApp {
             if needs_sync {
                 self.sync_plot();
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.button("Plot").clicked() {
                     self.sync_plot();
                 }
@@ -49,7 +49,11 @@ impl CalcApp {
                 }
                 ui.checkbox(&mut self.auto_fit, "auto-fit y");
                 if let Some(status) = &self.export_status {
-                    ui.weak(status);
+                    // Success vs failure, colour + wording (not colour alone).
+                    let ok = status.starts_with("Saved");
+                    ui.weak(
+                        egui::RichText::new(status).color(if ok { pal.good } else { pal.bad }),
+                    );
                 }
                 ui.weak(egui::RichText::new("drag: pan · wheel: zoom").color(pal.muted));
             });
@@ -131,7 +135,7 @@ impl CalcApp {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.solve_expr)
                         .font(egui::FontId::monospace(15.0))
-                        .desired_width(300.0),
+                        .desired_width(ui.available_width().min(300.0)),
                 );
                 ui.label("from");
                 ui.add(
@@ -146,7 +150,7 @@ impl CalcApp {
                         .range(-1e6..=1e6),
                 );
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.button("Find roots").clicked() {
                     let roots = crate::calc::solve_expr(
                         &self.solve_expr,

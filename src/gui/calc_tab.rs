@@ -73,7 +73,11 @@ impl CalcApp {
                             self.insert_at(&name, None);
                             self.focus_expr = true;
                         }
-                        if ui.small_button("×").clicked() {
+                        if ui
+                            .small_button("×")
+                            .on_hover_text(format!("Remove {name}"))
+                            .clicked()
+                        {
                             self.calc.remove_var(&name);
                         }
                     });
@@ -89,7 +93,7 @@ impl CalcApp {
                 let expr_id = egui::Id::unique("calc_expr");
                 let output = ui
                     .scope(|ui| {
-                        ui.set_min_height(56.0);
+                        ui.set_min_height(48.0);
                         egui::TextEdit::singleline(&mut self.expr)
                             .id(expr_id)
                             .font(egui::FontId::monospace(24.0))
@@ -129,41 +133,47 @@ impl CalcApp {
                     state.store(ui.ctx(), expr_id);
                 }
 
-                // Result right below the input.
-                match &live {
-                    None => {
-                        ui.weak(
-                            egui::RichText::new("Result appears as you type. Press Enter to continue with it.")
-                                .size(14.0),
-                        );
-                    }
-                    Some(Ok(v)) => {
-                        let text = engine::format_value(v);
-                        ui.horizontal(|ui| {
-                            ui.strong(
-                                egui::RichText::new(format!("= {text}"))
-                                    .size(28.0)
-                                    .color(pal.good),
-                            );
-                            let copied = self
-                                .copied_at
-                                .map(|t| ui.ctx().input(|i| i.time) - t < 1.0)
-                                .unwrap_or(false);
-                            let resp = ui.small_button(if copied { "Copied" } else { "Copy" });
-                            // Exposed for tests: where the copy button is.
-                            ui.ctx().data_mut(|d| {
-                                d.insert_temp(egui::Id::unique("calc_copy_btn"), resp.rect)
-                            });
-                            if resp.clicked() {
-                                ui.ctx().copy_text(text);
-                                self.copied_at = Some(ui.ctx().input(|i| i.time));
+                // Result right below the input, in a card.
+                egui::Frame::new()
+                    .fill(pal.panel)
+                    .corner_radius(8)
+                    .stroke(egui::Stroke::new(1.0, pal.line))
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        match &live {
+                            None => {
+                                ui.weak(
+                                    "Result appears as you type. Press Enter to continue with it.",
+                                );
                             }
-                        });
-                    }
-                    Some(Err(e)) => {
-                        ui.weak(egui::RichText::new(e.to_string()).color(pal.bad).size(14.0));
-                    }
-                }
+                            Some(Ok(v)) => {
+                                let text = engine::format_value(v);
+                                ui.horizontal(|ui| {
+                                    ui.strong(
+                                        egui::RichText::new(format!("= {text}"))
+                                            .size(28.0)
+                                            .color(pal.good),
+                                    );
+                                    let copied = self
+                                        .copied_at
+                                        .map(|t| ui.ctx().input(|i| i.time) - t < 1.0)
+                                        .unwrap_or(false);
+                                    let resp = ui.small_button(if copied { "Copied" } else { "Copy" });
+                                    // Exposed for tests: where the copy button is.
+                                    ui.ctx().data_mut(|d| {
+                                        d.insert_temp(egui::Id::unique("calc_copy_btn"), resp.rect)
+                                    });
+                                    if resp.clicked() {
+                                        ui.ctx().copy_text(text);
+                                        self.copied_at = Some(ui.ctx().input(|i| i.time));
+                                    }
+                                });
+                            }
+                            Some(Err(e)) => {
+                                ui.weak(egui::RichText::new(e.to_string()).color(pal.bad));
+                            }
+                        }
+                    });
 
                 ui.add_space(8.0);
 
@@ -213,12 +223,13 @@ impl CalcApp {
                         ],
                     ),
                 ];
-                for (title, fns) in groups {
-                    ui.label(egui::RichText::new(title).color(pal.muted).size(12.0));
-                    ui.horizontal_wrapped(|ui| {
+                // All function buttons in one compact wrapped flow (inline group labels).
+                ui.horizontal_wrapped(|ui| {
+                    for (title, fns) in groups {
+                        ui.label(egui::RichText::new(title).color(pal.muted).size(12.0));
                         for (f, tip) in fns.iter().copied() {
                             if ui
-                                .button(egui::RichText::new(f).color(pal.accent))
+                                .add(egui::Button::new(egui::RichText::new(f).color(pal.accent)))
                                 .on_hover_text(tip)
                                 .clicked()
                             {
@@ -229,16 +240,15 @@ impl CalcApp {
                                 expr_response.request_focus();
                             }
                         }
-                    });
-                }
-                ui.horizontal_wrapped(|ui| {
+                    }
+                    ui.separator();
                     for (c, tip) in [
                         ("pi", "π = 3.14159…"),
                         ("e", "e = 2.71828…"),
                         ("ans", "last result"),
                     ] {
                         if ui
-                            .button(egui::RichText::new(c).color(pal.gold))
+                            .add(egui::Button::new(egui::RichText::new(c).color(pal.gold)))
                             .on_hover_text(tip)
                             .clicked()
                         {
@@ -260,7 +270,7 @@ impl CalcApp {
                           act: &str| {
                     if ui
                         .add_sized(
-                            egui::vec2(w, 44.0),
+                            egui::vec2(w, 40.0),
                             egui::Button::new(egui::RichText::new(label).color(color)),
                         )
                         .on_hover_text(tip)
@@ -322,16 +332,27 @@ impl CalcApp {
                 }
 
                 ui.add_space(8.0);
+                // The one primary action on this screen, marked with the
+                // theme's selection colours.
+                let sel = ui.visuals().selection;
+                let eq = egui::Button::new(
+                    egui::RichText::new("＝").size(20.0).color(sel.stroke.color),
+                )
+                .fill(sel.bg_fill);
                 if ui
-                    .add_sized(
-                        egui::vec2(ui.available_width(), 52.0),
-                        egui::Button::new(egui::RichText::new("＝").size(22.0).color(pal.good)),
-                    )
-                    .on_hover_text("evaluate (same as Enter)")
+                    .add_sized(egui::vec2(ui.available_width(), 44.0), eq)
+                    .on_hover_text("Evaluate (same as Enter)")
                     .clicked()
                 {
                     self.equals();
                 }
+
+                // Keyboard hints for discoverability.
+                ui.weak(
+                    egui::RichText::new("Enter = evaluate   ·   Esc = clear   ·   ↑ ↓ = history")
+                        .size(12.0)
+                        .color(pal.muted),
+                );
             });
         });
     }

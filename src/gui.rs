@@ -260,7 +260,9 @@ impl CalcApp {
                 .unwrap_or(false)
             && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         if !valid {
-            self.var_error = Some("invalid variable name".into());
+            self.var_error = Some(
+                "Names start with a letter or _, then letters/digits/_".into(),
+            );
             return;
         }
         match self.calc.eval(self.var_expr.trim()) {
@@ -271,7 +273,7 @@ impl CalcApp {
                     self.var_name.clear();
                     self.var_expr.clear();
                 } else {
-                    self.var_error = Some("variables must be numbers".into());
+                    self.var_error = Some("The value must be a number".into());
                 }
             }
             Err(e) => self.var_error = Some(e.to_string()),
@@ -289,11 +291,23 @@ impl CalcApp {
 
 impl eframe::App for CalcApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string("theme", self.theme.as_u8().to_string());
+    }
+}
+
+impl CalcApp {
+    /// Draw the top bar and the active tab.
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal();
         egui::Panel::top("top").show(ui, |ui| {
-            ui.horizontal(|ui| {
+            // One wrapping row: everything flows left-to-right and wraps to a
+            // second line instead of clipping when the window is narrow.
+            ui.horizontal_wrapped(|ui| {
                 ui.heading(egui::RichText::new("calculator").color(pal.accent));
-                ui.separator();
                 for t in Tab::ALL {
                     let active = self.tab == t;
                     let label = egui::RichText::new(t.name()).color(if active {
@@ -305,29 +319,26 @@ impl eframe::App for CalcApp {
                         self.tab = t;
                     }
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.radio_value(&mut self.calc.deg_mode, true, "DEG");
-                    ui.radio_value(&mut self.calc.deg_mode, false, "RAD");
-                    ui.separator();
-                    ui.label(egui::RichText::new("theme").color(pal.muted));
-                    egui::ComboBox::from_label("")
-                        .selected_text(self.theme.name())
-                        .width(110.0)
-                        .show_ui(ui, |ui| {
-                            for t in Theme::ALL {
-                                if ui
-                                    .selectable_label(
-                                        self.theme == t,
-                                        egui::RichText::new(t.name()).color(t.palette().accent),
-                                    )
-                                    .clicked()
-                                {
-                                    self.theme = t;
-                                    self.apply_theme(ui.ctx());
-                                }
+                ui.radio_value(&mut self.calc.deg_mode, true, "DEG");
+                ui.radio_value(&mut self.calc.deg_mode, false, "RAD");
+                // The label doubles as the combo box's accessible name.
+                egui::ComboBox::from_label("Theme")
+                    .selected_text(self.theme.name())
+                    .width(92.0)
+                    .show_ui(ui, |ui| {
+                        for t in Theme::ALL {
+                            if ui
+                                .selectable_label(
+                                    self.theme == t,
+                                    egui::RichText::new(t.name()).color(t.palette().accent),
+                                )
+                                .clicked()
+                            {
+                                self.theme = t;
+                                self.apply_theme(ui.ctx());
                             }
-                        });
-                });
+                        }
+                    });
             });
         });
         match self.tab {
@@ -337,10 +348,6 @@ impl eframe::App for CalcApp {
             Tab::Matrix => self.matrix_tab(ui),
             Tab::Fractal => self.fractal_tab(ui),
         }
-    }
-
-    fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        storage.set_string("theme", self.theme.as_u8().to_string());
     }
 }
 
@@ -575,5 +582,318 @@ mod tests {
         assert!(app.plot_rect.size().x < 1.0);
         let err = app.render_png().unwrap_err();
         assert!(err.contains("visible plot area"));
+    }
+
+    /// Render the calc tab (with a live result) to a PNG for visual review.
+    /// Writes `target/screenshot_calc.png`.
+    #[test]
+    fn screenshot_calc_tab() {
+        use crate::export::{encode_png, font_atlas, rasterize};
+        let ctx = egui::Context::default();
+        // Apply the theme to the context so the screenshot reflects it.
+        {
+            let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+            Theme::Dark.apply(&mut style);
+            style.spacing.interact_size = egui::vec2(44.0, 36.0);
+            style.spacing.item_spacing = egui::vec2(6.0, 6.0);
+            ctx.set_style_of(egui::Theme::Dark, style);
+        }
+        let mut app = test_app("2^10");
+        let (w, h) = (820, 640);
+        let scale = 2.0;
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(w as f32, h as f32),
+                )),
+                events: Vec::new(),
+                ..Default::default()
+            },
+            |ui| app.calc_tab(ui),
+        );
+        let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+        let font = font_atlas(&out.textures_delta);
+        let (pw, ph) = ((w as f64 * scale) as u32, (h as f64 * scale) as u32);
+        let rgba = rasterize(&prims, pw, ph, scale as f64, font);
+        out.textures_delta.clear();
+        let png = encode_png(pw, ph, &rgba).unwrap();
+        std::fs::write("target/screenshot_calc.png", png).unwrap();
+    }
+
+    /// Render the full app (top bar + active tab) at the smallest supported
+    /// window size, in both themes, for visual review. Writes
+    /// `target/screenshot_full-{theme}.png`.
+    #[test]
+    fn screenshot_full_app() {
+        use crate::export::{encode_png, font_atlas, rasterize};
+        for (theme, name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+            let ctx = egui::Context::default();
+            {
+                let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+                theme.apply(&mut style);
+                style.spacing.interact_size = egui::vec2(44.0, 36.0);
+                style.spacing.item_spacing = egui::vec2(6.0, 6.0);
+                ctx.set_style_of(egui::Theme::Dark, style);
+            }
+            let mut app = test_app("2^10");
+            app.theme = theme;
+            let (w, h) = (680, 620); // near the smallest supported window
+            let scale = 2.0;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::pos2(0.0, 0.0),
+                        egui::vec2(w as f32, h as f32),
+                    )),
+                    events: Vec::new(),
+                    ..Default::default()
+                },
+                |ui| app.show(ui),
+            );
+            // Nothing may be clipped: every shape's visual bounds must fit the window.
+            let mut max_r = 0.0f32;
+            let mut max_b = 0.0f32;
+            for s in &out.shapes {
+                let r = s.shape.visual_bounding_rect();
+                max_r = max_r.max(r.right());
+                max_b = max_b.max(r.bottom());
+            }
+            assert!(
+                max_r <= w as f32 + 1.0 && max_b <= h as f32 + 1.0,
+                "[{}] content clipped: max_right={max_r}, max_bottom={max_b}, window={w}x{h}",
+                name
+            );
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            let font = font_atlas(&out.textures_delta);
+            let (pw, ph) = ((w as f64 * scale) as u32, (h as f64 * scale) as u32);
+            let rgba = rasterize(&prims, pw, ph, scale as f64, font);
+            out.textures_delta.clear();
+            let png = encode_png(pw, ph, &rgba).unwrap();
+            let path = std::path::Path::new("target").join(format!("screenshot_full-{name}.png"));
+            std::fs::write(&path, png).unwrap();
+        }
+    }
+
+    /// At a narrow window the top bar must wrap (grow taller) rather than
+    /// clip. Renders at 420px wide and asserts no shape is clipped, then
+    /// reports the top-bar height (rows of the top panel).
+    #[test]
+    fn top_bar_wraps_at_narrow_width() {
+        let ctx = egui::Context::default();
+        {
+            let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+            Theme::Dark.apply(&mut style);
+            style.spacing.interact_size = egui::vec2(44.0, 36.0);
+            style.spacing.item_spacing = egui::vec2(6.0, 6.0);
+            ctx.set_style_of(egui::Theme::Dark, style);
+        }
+        let mut app = test_app("2^10");
+        // 400px is just above the app's minimum width (~396px, set by
+        // calc_tab's set_min_size). At this width the top bar's content is too
+        // wide for one line, so it must wrap rather than clip.
+        let (w, h) = (400, 620);
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(w as f32, h as f32),
+                )),
+                events: Vec::new(),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        // No clipping: every shape fits the window.
+        let mut max_r = 0.0f32;
+        for s in &out.shapes {
+            max_r = max_r.max(s.shape.visual_bounding_rect().right());
+        }
+        assert!(
+            max_r <= w as f32 + 1.0,
+            "top bar clipped at narrow width: max_right={max_r}, w={w}"
+        );
+        // Measure the top panel's height via its full-width background rect.
+        // A wrapped (multi-line) bar is taller than a single line (~40px).
+        let mut top_bar_bottom = 0.0f32;
+        for s in &out.shapes {
+            if let egui::epaint::Shape::Rect(r) = &s.shape {
+                if r.rect.top() <= 1.0 && r.rect.width() >= w as f32 * 0.9 {
+                    top_bar_bottom = top_bar_bottom.max(r.rect.bottom());
+                }
+            }
+        }
+        out.textures_delta.clear();
+        assert!(
+            top_bar_bottom > 55.0,
+            "expected wrapped (multi-line) top bar, got height={top_bar_bottom}px"
+        );
+    }
+
+    /// Render the full app (dark theme, smallest window) and print an ASCII map
+    /// so the layout can be reviewed without a display. cell=8.
+    #[test]
+    fn ascii_full_app() {
+        use crate::export::{font_atlas, rasterize};
+        let ctx = egui::Context::default();
+        {
+            let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+            Theme::Dark.apply(&mut style);
+            style.spacing.interact_size = egui::vec2(44.0, 36.0);
+            style.spacing.item_spacing = egui::vec2(6.0, 6.0);
+            ctx.set_style_of(egui::Theme::Dark, style);
+        }
+        let mut app = test_app("2^10");
+        let (w, h) = (680, 620);
+        let scale = 2.0;
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(w as f32, h as f32),
+                )),
+                events: Vec::new(),
+                ..Default::default()
+            },
+            |ui| app.show(ui),
+        );
+        let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+        let font = font_atlas(&out.textures_delta);
+        let (pw, ph) = ((w as f64 * scale) as u32, (h as f64 * scale) as u32);
+        let rgba = rasterize(&prims, pw, ph, scale as f64, font);
+        out.textures_delta.clear();
+        let (pw, ph) = (pw as usize, ph as usize);
+        let cell = 8usize;
+        let cols = pw / cell;
+        let rows = ph / cell;
+        eprintln!("full app {}x{} (cell=8): space=bg . =panel # =text G=green A=accent b=btn |=border", cols, rows);
+        for r in 0..rows {
+            let mut line = String::new();
+            for c in 0..cols {
+                let x = c * cell + cell / 2;
+                let y = r * cell + cell / 2;
+                let i = (y * pw + x) * 4;
+                let (cr, cg, cb) = (rgba[i] as i32, rgba[i + 1] as i32, rgba[i + 2] as i32);
+                let ch = if cr < 12 && cg < 12 && cb < 12 {
+                    ' '
+                } else if cr > 170 && cg > 170 && cb > 170 {
+                    '#'
+                } else if cg > cr + 25 && cg > cb + 5 {
+                    'G'
+                } else if cr > 150 && cb > 120 && cg < cr {
+                    'A'
+                } else if cr > 45 && cr < 75 && cg > 48 && cb > 60 {
+                    'b'
+                } else if cr > 45 && cr < 70 && cg > 48 && cg < 70 && cb > 60 {
+                    '|'
+                } else {
+                    '.'
+                };
+                line.push(ch);
+            }
+            eprintln!("{}", line);
+        }
+    }
+
+    /// Decode the calc screenshot and print an ASCII color map for review.
+    #[test]
+    fn analyze_screenshot() {
+        let data = std::fs::read("target/screenshot_calc.png").unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&data)).read_info().unwrap();
+        let (w, h) = (reader.info().width as usize, reader.info().height as usize);
+        let mut px = vec![0u8; w * h * 4];
+        reader.next_frame(&mut px).unwrap();
+        let px = &px;
+        let pal: [((u8, u8, u8), char); 15] = [
+            ((22, 24, 30), ' '),
+            ((28, 31, 38), '.'),
+            ((34, 37, 46), 'i'),
+            ((40, 44, 54), 'b'),
+            ((42, 46, 58), 'g'),
+            ((52, 56, 68), '|'),
+            ((96, 102, 124), 'x'),
+            ((140, 145, 160), '-'),
+            ((150, 155, 170), 'l'),
+            ((228, 230, 236), '#'),
+            ((86, 156, 255), 'A'),
+            ((120, 200, 255), 'a'),
+            ((80, 200, 130), 'G'),
+            ((255, 100, 100), 'B'),
+            ((240, 190, 90), 'Y'),
+        ];
+        // Count pixels near each palette color and report bounding boxes for
+        // the distinctive ones (green result text, muted keyboard hint, line border).
+        let mut counts: std::collections::HashMap<char, usize> = std::collections::HashMap::new();
+        let mut bbox: std::collections::HashMap<char, (usize, usize, usize, usize)> =
+            std::collections::HashMap::new();
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) * 4;
+                let (cr, cg, cb) = (px[i] as i32, px[i + 1] as i32, px[i + 2] as i32);
+                let mut best: (i32, char) = (i32::MAX, '?');
+                for ((pr, pg, pb), ch) in pal {
+                    let d = (cr - pr as i32).pow(2) + (cg - pg as i32).pow(2) + (cb - pb as i32).pow(2);
+                    if d < best.0 {
+                        best = (d, ch);
+                    }
+                }
+                let (_, ch) = best;
+                *counts.entry(ch).or_insert(0) += 1;
+                match bbox.get_mut(&ch) {
+                    Some((x0, y0, x1, y1)) => {
+                        *x0 = (*x0).min(x);
+                        *y0 = (*y0).min(y);
+                        *x1 = (*x1).max(x);
+                        *y1 = (*y1).max(y);
+                    }
+                    None => {
+                        bbox.insert(ch, (x, y, x, y));
+                    }
+                }
+            }
+        }
+        eprintln!("screenshot {}x{}", w, h);
+        for ch in [' ', '.', 'i', 'b', 'g', '|', 'x', '-', 'l', '#', 'A', 'a', 'G', 'B', 'Y'] {
+            if let Some(&n) = counts.get(&ch) {
+                if let Some(&(x0, y0, x1, y1)) = bbox.get(&ch) {
+                    eprintln!(
+                        "  {:?}: {:>7} px   bbox x[{}..{}] y[{}..{}]",
+                        ch, n, x0, x1, y0, y1
+                    );
+                }
+            }
+        }
+        // ASCII render: ' ' = bg/black, '.' = panel, '#' = light text, 'G' green,
+        // 'A' accent, 'b' button, '|' border. cell=8.
+        let cell = 8usize;
+        let cols = w / cell;
+        let rows = h / cell;
+        eprintln!("\n{}x{} grid (cell=8): space=bg . =panel # =text G=green A=accent b=btn |=border", cols, rows);
+        for r in 0..rows {
+            let mut line = String::new();
+            for c in 0..cols {
+                let x = c * cell + cell / 2;
+                let y = r * cell + cell / 2;
+                let i = (y * w + x) * 4;
+                let (cr, cg, cb) = (px[i] as i32, px[i + 1] as i32, px[i + 2] as i32);
+                let ch = if cr < 12 && cg < 12 && cb < 12 {
+                    ' '
+                } else if cr > 170 && cg > 170 && cb > 170 {
+                    '#'
+                } else if cg > cr + 25 && cg > cb + 5 {
+                    'G'
+                } else if cr > 150 && cb > 120 && cg < cr {
+                    'A'
+                } else if cr > 45 && cr < 75 && cg > 48 && cb > 60 {
+                    'b'
+                } else if cr > 45 && cr < 70 && cg > 48 && cg < 70 && cb > 60 {
+                    '|'
+                } else {
+                    '.'
+                };
+                line.push(ch);
+            }
+            eprintln!("{}", line);
+        }
     }
 }

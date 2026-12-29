@@ -19,7 +19,7 @@ impl CalcApp {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.mat_a)
                         .font(egui::FontId::monospace(15.0))
-                        .desired_width(280.0),
+                        .desired_width(ui.available_width().min(280.0)),
                 );
             });
             ui.horizontal(|ui| {
@@ -27,10 +27,10 @@ impl CalcApp {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.mat_b)
                         .font(egui::FontId::monospace(15.0))
-                        .desired_width(280.0),
+                        .desired_width(ui.available_width().min(280.0)),
                 );
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for op in ["A * B", "A + B", "A - B", "A ^ 2", "det(A)", "inv(A)", "transpose(A)", "rank(A)", "A \\ B"] {
                     if ui.button(op).clicked() {
                         let expr = match op {
@@ -62,7 +62,7 @@ impl CalcApp {
         let pal = self.pal();
         egui::CentralPanel::default().show(ui, |ui| {
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for k in [FractalKind::Mandelbrot, FractalKind::Julia, FractalKind::Heatmap] {
                     let label = match k {
                         FractalKind::Mandelbrot => "Mandelbrot",
@@ -95,7 +95,13 @@ impl CalcApp {
                         .range(10..=2000)
                         .prefix("iter"),
                 );
-                if ui.button("Render").clicked() {
+                // The one primary action on this screen.
+                let sel = ui.visuals().selection;
+                let render = egui::Button::new(
+                    egui::RichText::new("Render").color(sel.stroke.color),
+                )
+                .fill(sel.bg_fill);
+                if ui.add(render).clicked() {
                     self.render_fractal();
                 }
                 if let Some(err) = &self.fractal_err {

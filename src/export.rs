@@ -81,7 +81,7 @@ pub fn save_dialog() -> Option<PathBuf> {
 }
 
 /// Find the font atlas in a textures delta (it lives under `TextureId::default()`).
-fn font_atlas(delta: &eframe::egui::TexturesDelta) -> Option<&ColorImage> {
+pub(crate) fn font_atlas(delta: &eframe::egui::TexturesDelta) -> Option<&ColorImage> {
     let image = &delta.set.get(&TextureId::default())?.first()?.image;
     match image {
         ImageData::Color(img) => Some(img.as_ref()),
@@ -89,7 +89,7 @@ fn font_atlas(delta: &eframe::egui::TexturesDelta) -> Option<&ColorImage> {
 }
 
 /// Rasterize tessellated primitives into an RGBA8 buffer (premultiplied).
-fn rasterize(
+pub(crate) fn rasterize(
     prims: &[ClippedPrimitive],
     width: u32,
     height: u32,
