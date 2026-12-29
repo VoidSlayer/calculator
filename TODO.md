@@ -1,12 +1,13 @@
 # Calculator — Progress Log
 
 > AI-made. Resume: read this file, then `cargo check 2>&1 | grep -c '^error'` and `cargo test`.
-> Last updated: 2026-07-24 — build green: `cargo check` clean, `cargo test` 6/6 passing.
+> Last updated: 2026-07-24 — v0.1.0 released: pushed to origin/master + tag `v0.1.0`.
 
 ## Status
 - `cargo check`: **clean** (0 errors, 0 warnings).
 - `cargo test`: **6 passed / 0 failed** (basics, deg_mode, errors, functions, formatting, matrices).
-- Local commits only, not pushed.
+- **Pushed**: origin/master + tag `v0.1.0` (github.com/VoidSlayer/calculator).
+- Release binary smoke-tested: one-shot mode, solve, matrices, det, trig, factorial.
 - Dead `src/graph.rs` deleted (superseded by plot.rs).
 
 ## Done in this session
@@ -41,8 +42,7 @@
 ## Remaining (features / polish, build is green)
 1. REPL advanced commands: diff, int, lim, solve, matrix (basic REPL works: vars, deg/rad, ans).
 2. Cargo.toml `description`; README polish; LICENSE file.
-3. `cargo build --release`, run the exe to smoke-test GUI + fractal + graph tabs.
-4. Ask before pushing.
+3. GUI smoke test (fractal + graph tabs) — one-shot + REPL verified in release build.
 
 ## egui/eframe 0.38.1 API (verified against source)
 - `egui::Panel::{left,right,top,bottom}` — no SidePanel/TopBottomPanel.
