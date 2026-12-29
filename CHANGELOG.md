@@ -26,6 +26,7 @@ All notable changes to this project are recorded in this file.
     `eval_func` + helpers (step 4/8)
   - `engine/format.rs`: `format_num`, `format_ast`, `format_matrix`,
     `format_value` + helpers (step 5/8)
+  - `gui/calc_tab.rs`: `calc_tab` (step 6/8)
 
 ## [0.3.0] - 2026-12-29
 

@@ -41,7 +41,7 @@ Keep `engine.rs` and `gui.rs` as parent modules and split them into:
 - [x] Step 3: `engine/matrix.rs` — `Matrix`
 - [x] Step 4: `engine/functions.rs` — `factorial`, `gamma`, `digamma`, `trig1`, `eval_func` + helpers
 - [x] Step 5: `engine/format.rs` — `format_*` + helpers
-- [ ] Step 6: `gui/calc_tab.rs` — `calc_tab`
+- [x] Step 6: `gui/calc_tab.rs` — `calc_tab`
 - [ ] Step 7: `gui/graph_solve.rs` — `graph_tab`, `sync_plot`, `solve_tab` (+ `render_png`, `export_graph`)
 - [ ] Step 8: `gui/matrix_fractal.rs` — `matrix_tab`, `fractal_tab`, `render_fractal`
 - [ ] Final: `cargo check` 0 warnings, `cargo test` all pass, `cargo clippy` clean,
