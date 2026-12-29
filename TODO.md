@@ -4,6 +4,7 @@ Resume: read this, then `cargo check` and `cargo test`. Old detail is in git his
 
 ## Status
 - cargo check clean; 37 tests pass.
+- v0.3.0 tagged + pushed; CHANGELOG.md kept up to date.
 - Done: 7 engine/calc bugs, theme (tabs, checkboxes), graph range,
   huge comb()/perm() no longer hangs, case-insensitive variable lookup,
   GUI steps 1–3 (basics, layout, tooltips / insert-at-cursor / Esc /
