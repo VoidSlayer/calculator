@@ -10,7 +10,7 @@ Resume: read this, then `cargo check` and `cargo test`. Old detail is in git his
 - Module split in progress (see REFACTOR.md):
   - [x] engine/error.rs — CalcError, Display
   - [x] engine/parser.rs — Token, tokenize, Ast, Parser
-  - [ ] engine/matrix.rs — Matrix
+  - [x] engine/matrix.rs — Matrix
   - [ ] engine/functions.rs — factorial, gamma, digamma, trig1, eval_func
   - [ ] engine/format.rs — format_* + helpers
   - [ ] gui/calc_tab.rs — calc_tab
