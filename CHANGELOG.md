@@ -24,6 +24,8 @@ All notable changes to this project are recorded in this file.
   - `engine/matrix.rs`: `Matrix` (step 3/8)
   - `engine/functions.rs`: `factorial`, `gamma`, `digamma`, `trig1`,
     `eval_func` + helpers (step 4/8)
+  - `engine/format.rs`: `format_num`, `format_ast`, `format_matrix`,
+    `format_value` + helpers (step 5/8)
 
 ## [0.3.0] - 2026-12-29
 

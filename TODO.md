@@ -12,7 +12,7 @@ Resume: read this, then `cargo check` and `cargo test`. Old detail is in git his
   - [x] engine/parser.rs — Token, tokenize, Ast, Parser
   - [x] engine/matrix.rs — Matrix
   - [x] engine/functions.rs — factorial, gamma, digamma, trig1, eval_func
-  - [ ] engine/format.rs — format_* + helpers
+  - [x] engine/format.rs — format_* + helpers
   - [ ] gui/calc_tab.rs — calc_tab
   - [ ] gui/graph_solve.rs — graph_tab, sync_plot, solve_tab, render_png
   - [ ] gui/matrix_fractal.rs — matrix_tab, fractal_tab, render_fractal
