@@ -22,6 +22,8 @@ All notable changes to this project are recorded in this file.
   - `engine/error.rs`: `CalcError` + `Display` (step 1/8)
   - `engine/parser.rs`: `Token`, `tokenize`, `Ast`, `Parser` (step 2/8)
   - `engine/matrix.rs`: `Matrix` (step 3/8)
+  - `engine/functions.rs`: `factorial`, `gamma`, `digamma`, `trig1`,
+    `eval_func` + helpers (step 4/8)
 
 ## [0.3.0] - 2026-12-29
 
