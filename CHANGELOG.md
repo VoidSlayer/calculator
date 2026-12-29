@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded in this file.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-29
 
 ### Added
 - 3-plot graph tab (f1/f2/f3) with per-plot error display; theme
