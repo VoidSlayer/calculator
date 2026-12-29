@@ -2,6 +2,25 @@
 
 All notable changes to this project are recorded in this file.
 
+## [Unreleased]
+
+### Added
+- 3-plot graph tab (f1/f2/f3) with per-plot error display; theme
+  palette now carries a `curves: [Color32; 3]` array.
+- Export PNG: renders the plot area to a buffer and saves it via an
+  rfd file dialog (new `export.rs` module, `png` + `rfd` deps).
+
+### Fixed
+- Simpson loop in `integrate()` double-counted the endpoint: the
+  iterator refactor included `i == n`, giving the endpoint weight 3
+  instead of 1 (integral of 1/(1+x^2) on [0,1] off by ~1.7e-4).
+
+### Changed
+- Module split of `engine.rs` / `gui.rs` (pure moves, no behavior
+  change, public API preserved via re-exports). Progress in
+  REFACTOR.md:
+  - `engine/error.rs`: `CalcError` + `Display` (step 1/8)
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

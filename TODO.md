@@ -3,8 +3,19 @@
 Resume: read this, then `cargo check` and `cargo test`. Old detail is in git history.
 
 ## Status
-- cargo check clean; 37 tests pass.
+- cargo check clean; 54 tests pass.
 - v0.3.0 tagged + pushed; CHANGELOG.md kept up to date.
+- 3-plot graph tab + Export PNG (png/rfd deps, export.rs) done.
+- Simpson endpoint fix in integrate() (iterator double-counted i==n).
+- Module split in progress (see REFACTOR.md):
+  - [x] engine/error.rs — CalcError, Display
+  - [ ] engine/parser.rs — Token, tokenize, Ast, Parser
+  - [ ] engine/matrix.rs — Matrix
+  - [ ] engine/functions.rs — factorial, gamma, digamma, trig1, eval_func
+  - [ ] engine/format.rs — format_* + helpers
+  - [ ] gui/calc_tab.rs — calc_tab
+  - [ ] gui/graph_solve.rs — graph_tab, sync_plot, solve_tab, render_png
+  - [ ] gui/matrix_fractal.rs — matrix_tab, fractal_tab, render_fractal
 - Done: 7 engine/calc bugs, theme (tabs, checkboxes), graph range,
   huge comb()/perm() no longer hangs, case-insensitive variable lookup,
   GUI steps 1–3 (basics, layout, tooltips / insert-at-cursor / Esc /
