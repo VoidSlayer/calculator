@@ -670,13 +670,17 @@ fn factorial(n: f64) -> Result<f64, CalcError> {
 pub fn eval_ast(a: &Ast, vars: &HashMap<String, f64>, deg: bool) -> Result<Value, CalcError> {
     match a {
         Ast::Num(n) => Ok(Value::Num(*n)),
-        Ast::Ident(s) => match vars.get(s) {
-            Some(v) => Ok(Value::Num(*v)),
-            None => match s.as_str() {
-                "pi" => Ok(Value::Num(std::f64::consts::PI)),
-                "e" => Ok(Value::Num(std::f64::consts::E)),
-                _ => Err(CalcError::UnknownIdent(s.clone())),
-            },
+        Ast::Ident(s) => {
+            // Variable names are case-insensitive (stored lowercase by assign).
+            let lower = s.to_lowercase();
+            match vars.get(s).or_else(|| vars.get(&lower)) {
+                Some(v) => Ok(Value::Num(*v)),
+                None => match lower.as_str() {
+                    "pi" => Ok(Value::Num(std::f64::consts::PI)),
+                    "e" => Ok(Value::Num(std::f64::consts::E)),
+                    _ => Err(CalcError::UnknownIdent(s.clone())),
+                },
+            }
         },
         Ast::Neg(x) => Ok(neg(eval_ast(x, vars, deg)?)),
         Ast::Bin(op, l, r) => {
@@ -947,15 +951,23 @@ pub fn eval_func(name: &str, args: &[Value], deg: bool) -> Result<Value, CalcErr
         }
         "comb" => {
             let n = as_num(&args[0], "comb")?;
-            let k = as_num(&args[1], "comb")?;
-            if n < 0.0 || k < 0.0 || k > n || n.fract() != 0.0 || k.fract() != 0.0 {
+            let k0 = as_num(&args[1], "comb")?;
+            if n < 0.0 || k0 < 0.0 || k0 > n || n.fract() != 0.0 || k0.fract() != 0.0 {
                 return Err(CalcError::Domain("comb(n, k) needs 0 <= k <= n, integers".into()));
             }
-            let mut r = 1.0;
-            for i in 1..=k as i64 {
-                r = r * (n - k as f64 + i as f64) / i as f64;
+            // Symmetry: C(n, k) = C(n, n-k) keeps the loop short.
+            let k = k0.min(n - k0);
+            if k <= 1024.0 {
+                let mut r = 1.0;
+                for i in 1..=k as i64 {
+                    r = r * (n - k as f64 + i as f64) / i as f64;
+                }
+                Ok(Value::Num(r))
+            } else {
+                // Huge k: compute via log-gamma so it finishes instantly.
+                let log_r = ln_gamma(n + 1.0) - ln_gamma(k + 1.0) - ln_gamma(n - k + 1.0);
+                Ok(Value::Num(log_r.exp()))
             }
-            Ok(Value::Num(r))
         }
         "perm" => {
             let n = as_num(&args[0], "perm")?;
@@ -963,11 +975,17 @@ pub fn eval_func(name: &str, args: &[Value], deg: bool) -> Result<Value, CalcErr
             if n < 0.0 || k < 0.0 || k > n || n.fract() != 0.0 || k.fract() != 0.0 {
                 return Err(CalcError::Domain("perm(n, k) needs 0 <= k <= n, integers".into()));
             }
-            let mut r = 1.0;
-            for i in 0..k as i64 {
-                r *= n - i as f64;
+            if k <= 1024.0 {
+                let mut r = 1.0;
+                for i in 0..k as i64 {
+                    r *= n - i as f64;
+                }
+                Ok(Value::Num(r))
+            } else {
+                // Huge k: P(n, k) = n! / (n-k)!, via log-gamma.
+                let log_r = ln_gamma(n + 1.0) - ln_gamma(n - k + 1.0);
+                Ok(Value::Num(log_r.exp()))
             }
-            Ok(Value::Num(r))
         }
         "nthroot" => {
             let a = as_num(&args[0], "nthroot")?;
@@ -1191,6 +1209,36 @@ mod tests {
         assert_eq!(ev("hypot(3, 4)"), 5.0);
         assert_eq!(ev("sec(0)"), 1.0);
         assert_eq!(ev("tanh(0)"), 0.0);
+    }
+
+    #[test]
+    fn comb_perm_huge_no_hang() {
+        // k = n must be 1 (previously looped 1e15 times and froze the GUI)
+        assert_eq!(ev("comb(1000000000000000, 1000000000000000)"), 1.0);
+        // huge middle case must finish fast (inf, not a hang)
+        assert_eq!(ev("comb(1000000000000000, 500000000000000)"), f64::INFINITY);
+        assert_eq!(ev("perm(1000000000000000, 1000000000000000)"), f64::INFINITY);
+        assert_eq!(ev("perm(1000000000000000, 500000000000000)"), f64::INFINITY);
+        // huge n with small k: fast and correct to relative 1e-9
+        let v = ev("comb(1000000000000000, 2)");
+        assert!((v / 5.0e29 - 1.0).abs() < 1e-9);
+        let v = ev("perm(1000000000000000, 2)");
+        assert!((v / 1.0e30 - 1.0).abs() < 1e-9);
+        // small cases stay exact
+        assert_eq!(ev("comb(100, 2)"), 4950.0);
+        assert_eq!(ev("perm(100, 2)"), 9900.0);
+    }
+
+    #[test]
+    fn variable_lookup_is_case_insensitive() {
+        let mut vars = HashMap::new();
+        vars.insert("x".to_string(), 3.0);
+        assert_eq!(evaluate_num("X", &vars, false).unwrap(), 3.0);
+        assert_eq!(evaluate_num("x", &vars, false).unwrap(), 3.0);
+        assert_eq!(evaluate_num("X + 1", &vars, false).unwrap(), 4.0);
+        // constants are case-insensitive too
+        assert_eq!(evaluate_num("PI", &HashMap::new(), false).unwrap(), std::f64::consts::PI);
+        assert_eq!(evaluate_num("E", &HashMap::new(), false).unwrap(), std::f64::consts::E);
     }
 
     #[test]

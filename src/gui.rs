@@ -59,6 +59,11 @@ struct CalcApp {
     var_expr: String,
     var_error: Option<String>,
     focus_expr: bool,
+    // history recall (Up/Down) and cursor placement
+    hist_pos: Option<usize>,
+    hist_saved: Option<String>,
+    hist_shown: Option<String>,
+    pending_cursor: Option<usize>,
     // graph tab
     plot: crate::plot::Plot,
     view: crate::plot::View,
@@ -110,6 +115,10 @@ impl CalcApp {
             var_expr: String::new(),
             var_error: None,
             focus_expr: true,
+            hist_pos: None,
+            hist_saved: None,
+            hist_shown: None,
+            pending_cursor: None,
             plot: crate::plot::Plot::new(),
             view: crate::plot::View::new(10.0, 10.0),
             auto_fit: true,
@@ -134,8 +143,21 @@ impl CalcApp {
         self.theme.palette()
     }
 
-    fn insert(&mut self, s: &str) {
-        self.expr.push_str(s);
+    /// Insert `s` at the cursor position (or at the end if the field has no focus).
+    /// Sets `pending_cursor` so the caret lands right after the insertion.
+    fn insert_at(&mut self, s: &str, cursor: Option<usize>) {
+        let pos = match cursor {
+            Some(i) => i.min(self.expr.chars().count()),
+            None => self.expr.chars().count(),
+        };
+        let byte = self
+            .expr
+            .char_indices()
+            .nth(pos)
+            .map(|(b, _)| b)
+            .unwrap_or(self.expr.len());
+        self.expr.insert_str(byte, s);
+        self.pending_cursor = Some(pos + s.chars().count());
     }
 
     fn backspace(&mut self) {
@@ -144,10 +166,14 @@ impl CalcApp {
         } else {
             self.expr.pop();
         }
+        self.end_recall();
+        self.pending_cursor = Some(self.expr.chars().count());
     }
 
     fn clear(&mut self) {
         self.expr.clear();
+        self.end_recall();
+        self.pending_cursor = Some(0);
     }
 
     /// Evaluate the current expression; on success push to history and continue with the result.
@@ -170,6 +196,41 @@ impl CalcApp {
             // input already shows the error message in red.
             Err(_e) => {}
         }
+        self.end_recall();
+        self.pending_cursor = Some(self.expr.chars().count());
+    }
+
+    /// Leave the Up/Down recall session (user typed, cleared, or evaluated).
+    fn end_recall(&mut self) {
+        self.hist_pos = None;
+        self.hist_saved = None;
+        self.hist_shown = None;
+    }
+
+    /// Step through history: `older = true` goes up (older), `false` down (newer).
+    fn recall(&mut self, older: bool) {
+        if self.history.is_empty() {
+            return;
+        }
+        if self.hist_pos.is_none() {
+            self.hist_saved = Some(std::mem::take(&mut self.expr));
+        }
+        let len = self.history.len();
+        let pos = match (self.hist_pos, older) {
+            (Some(p), true) => p.saturating_sub(1).max(0),
+            (Some(p), false) => p.saturating_add(1).min(len),
+            (None, _) => 0,
+        };
+        if pos == len {
+            // Below the newest entry: restore what was typed before recall.
+            self.expr = self.hist_saved.take().unwrap_or_default();
+            self.hist_pos = None;
+        } else {
+            self.hist_pos = Some(pos);
+            self.expr = self.history[pos].0.clone();
+        }
+        self.hist_shown = Some(self.expr.clone());
+        self.pending_cursor = Some(self.expr.chars().count());
     }
 
     fn set_var(&mut self) {
@@ -268,6 +329,12 @@ impl eframe::App for CalcApp {
 
 impl CalcApp {
     fn calc_tab(&mut self, ui: &mut egui::Ui) {
+        // If the user edited the recalled expression, end the recall session.
+        if let Some(shown) = &self.hist_shown {
+            if self.expr != *shown {
+                self.end_recall();
+            }
+        }
         let pal = self.pal();
         let live: Option<Result<engine::Value, CalcError>> = if self.expr.trim().is_empty() {
             None
@@ -292,7 +359,12 @@ impl CalcApp {
                         let items: Vec<(String, String)> = self.history.iter().cloned().collect();
                         for (expr, result) in items {
                             if ui.add(egui::Button::new(format!("{expr} = {result}")).wrap()).clicked() {
-                                self.insert(&result);
+                                // Restore the expression; the live preview
+                                // below the input shows its result.
+                                self.expr = expr;
+                                self.pending_cursor = Some(self.expr.chars().count());
+                                self.end_recall();
+                                self.focus_expr = true;
                             }
                         }
                     });
@@ -321,7 +393,9 @@ impl CalcApp {
                     let value_str = engine::format_num(value);
                     ui.horizontal(|ui| {
                         if ui.add(egui::Button::new(format!("{name} = {value_str}")).wrap()).clicked() {
-                            self.insert(&name);
+                            // Append at the end (the field may not have focus yet).
+                            self.insert_at(&name, None);
+                            self.focus_expr = true;
                         }
                         if ui.small_button("×").clicked() {
                             self.calc.remove_var(&name);
@@ -332,110 +406,241 @@ impl CalcApp {
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.set_min_size(egui::vec2(380.0, 420.0));
-            ui.add_space(4.0);
+            ui.vertical_centered(|ui| {
+                ui.add_space(8.0);
 
-            let expr_response = ui.add_sized(
-                egui::vec2(ui.available_width(), 44.0),
-                egui::TextEdit::singleline(&mut self.expr)
-                    .font(egui::FontId::monospace(18.0))
-                    .hint_text("2 + 3 * 4  ·  [[1,2],[3,4]]  ·  5!"),
-            );
-            if self.focus_expr {
-                expr_response.request_focus();
-                self.focus_expr = false;
-            }
-            if expr_response.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
-                self.equals();
-            }
-
-            match &live {
-                None => {
-                    ui.weak("Result appears as you type. Press Enter to continue with it.");
-                }
-                Some(Ok(v)) => {
-                    ui.strong(
-                        egui::RichText::new(format!("= {}", engine::format_value(v)))
-                            .size(22.0)
-                            .color(pal.good),
-                    );
-                }
-                Some(Err(e)) => {
-                    ui.weak(egui::RichText::new(e.to_string()).color(pal.bad));
-                }
-            }
-
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                for f in [
-                    "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh",
-                    "log", "ln", "exp", "abs", "floor", "ceil", "round", "gamma", "pow", "min",
-                    "max", "gcd", "comb",
-                ] {
-                    if ui.button(egui::RichText::new(f).color(pal.accent)).clicked() {
-                        self.insert(f);
-                        self.insert("(");
-                        expr_response.request_focus();
-                    }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                for c in ["pi", "e", "ans"] {
-                    if ui.button(egui::RichText::new(c).color(pal.gold)).clicked() {
-                        self.insert(c);
-                        expr_response.request_focus();
-                    }
-                }
-            });
-
-            ui.add_space(4.0);
-            let key = |ui: &mut egui::Ui, app: &mut CalcApp, label: &str, color: egui::Color32, act: &str| {
-                if ui
-                    .add_sized(
-                        egui::vec2(52.0, 40.0),
-                        egui::Button::new(egui::RichText::new(label).color(color)),
-                    )
-                    .clicked()
-                {
-                    match act {
-                        "back" => app.backspace(),
-                        "clear" => app.clear(),
-                        _ => app.insert(act),
-                    }
+                // Large input field.
+                let expr_id = egui::Id::unique("calc_expr");
+                let output = ui
+                    .scope(|ui| {
+                        ui.set_min_height(56.0);
+                        egui::TextEdit::singleline(&mut self.expr)
+                            .id(expr_id)
+                            .font(egui::FontId::monospace(24.0))
+                            .hint_text("2 + 3 * 4  ·  [[1,2],[3,4]]  ·  5!")
+                            .desired_width(ui.available_width())
+                            .show(ui)
+                    })
+                    .inner;
+                let expr_response = output.response.response;
+                if self.focus_expr {
                     expr_response.request_focus();
+                    self.focus_expr = false;
                 }
-            };
-            for row in [
-                [("7", "7"), ("8", "8"), ("9", "9"), ("÷", "/"), ("⌫", "back")],
-                [("4", "4"), ("5", "5"), ("6", "6"), ("×", "*"), ("^", "^")],
-                [("1", "1"), ("2", "2"), ("3", "3"), ("−", "-"), ("!", "!")],
-                [("0", "0"), (".", "."), ("(", "("), (")", ")"), ("C", "clear")],
-            ] {
-                ui.horizontal(|ui| {
-                    for &(label, act) in &row {
-                        let color = if matches!(act, "/" | "*" | "^" | "-" | "!") {
-                            pal.accent
-                        } else if matches!(act, "(" | ")") {
-                            pal.gold
-                        } else if act == "back" || act == "clear" {
-                            pal.bad
-                        } else {
-                            pal.good
-                        };
-                        key(ui, self, label, color, act);
+                if expr_response.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
+                    self.equals();
+                }
+                if expr_response.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+                    // Esc clears the input and keeps the field focused.
+                    self.clear();
+                }
+                if expr_response.has_focus() {
+                    if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowUp)) {
+                        self.recall(true);
+                    }
+                    if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowDown)) {
+                        self.recall(false);
+                    }
+                }
+                // Cursor position for insert-at-cursor (None if the field has no focus).
+                let cursor = output.cursor_range.map(|r| r.as_sorted_char_range().start.0);
+                // Apply a pending cursor position (after insert / recall / equals).
+                if let Some(pos) = self.pending_cursor.take() {
+                    let mut state = output.state;
+                    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                        egui::text::CCursor::new(pos.min(self.expr.chars().count())),
+                    )));
+                    state.store(ui.ctx(), expr_id);
+                }
+
+                // Result right below the input.
+                match &live {
+                    None => {
+                        ui.weak(
+                            egui::RichText::new("Result appears as you type. Press Enter to continue with it.")
+                                .size(14.0),
+                        );
+                    }
+                    Some(Ok(v)) => {
+                        ui.strong(
+                            egui::RichText::new(format!("= {}", engine::format_value(v)))
+                                .size(28.0)
+                                .color(pal.good),
+                        );
+                    }
+                    Some(Err(e)) => {
+                        ui.weak(egui::RichText::new(e.to_string()).color(pal.bad).size(14.0));
+                    }
+                }
+
+                ui.add_space(8.0);
+
+                // Function buttons grouped by category, with example tooltips.
+                let groups: [(&str, &[(&str, &str)]); 4] = [
+                    (
+                        "trig",
+                        &[
+                            ("sin", "sin(30) → 0.5  (degrees)"),
+                            ("cos", "cos(60) → 0.5"),
+                            ("tan", "tan(45) → 1"),
+                            ("asin", "asin(0.5) → 30°"),
+                            ("acos", "acos(0.5) → 60°"),
+                            ("atan", "atan(1) → 45°"),
+                            ("sinh", "sinh(1)"),
+                            ("cosh", "cosh(1)"),
+                            ("tanh", "tanh(1)"),
+                        ],
+                    ),
+                    (
+                        "log",
+                        &[
+                            ("log", "log(100) → 2  (base 10)"),
+                            ("ln", "ln(e) → 1"),
+                            ("exp", "exp(1) → e"),
+                        ],
+                    ),
+                    (
+                        "round",
+                        &[
+                            ("floor", "floor(2.7) → 2"),
+                            ("ceil", "ceil(2.1) → 3"),
+                            ("round", "round(2.5) → 3"),
+                        ],
+                    ),
+                    (
+                        "other",
+                        &[
+                            ("sqrt", "sqrt(16) → 4"),
+                            ("abs", "abs(-3) → 3"),
+                            ("gamma", "gamma(5) → 24  (= 4!)"),
+                            ("pow", "pow(2, 10) → 1024"),
+                            ("min", "min(3, 1) → 1"),
+                            ("max", "max(3, 1) → 3"),
+                            ("gcd", "gcd(12, 8) → 4"),
+                            ("comb", "comb(5, 2) → 10"),
+                        ],
+                    ),
+                ];
+                for (title, fns) in groups {
+                    ui.label(egui::RichText::new(title).color(pal.muted).size(12.0));
+                    ui.horizontal_wrapped(|ui| {
+                        for (f, tip) in fns.iter().copied() {
+                            if ui
+                                .button(egui::RichText::new(f).color(pal.accent))
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
+                                // Insert the function name and an open paren at the cursor.
+                                let c2 = cursor.map(|c| c + f.chars().count());
+                                self.insert_at(f, cursor);
+                                self.insert_at("(", c2);
+                                expr_response.request_focus();
+                            }
+                        }
+                    });
+                }
+                ui.horizontal_wrapped(|ui| {
+                    for (c, tip) in [
+                        ("pi", "π = 3.14159…"),
+                        ("e", "e = 2.71828…"),
+                        ("ans", "last result"),
+                    ] {
+                        if ui
+                            .button(egui::RichText::new(c).color(pal.gold))
+                            .on_hover_text(tip)
+                            .clicked()
+                        {
+                            self.insert_at(c, cursor);
+                            expr_response.request_focus();
+                        }
                     }
                 });
-            }
 
-            ui.add_space(4.0);
-            if ui
-                .add_sized(
-                    egui::vec2(ui.available_width(), 48.0),
-                    egui::Button::new(egui::RichText::new("＝").size(20.0).color(pal.good)),
-                )
-                .clicked()
-            {
-                self.equals();
-            }
+                ui.add_space(8.0);
+
+                // Full-width keypad with equal columns.
+                let key = |ui: &mut egui::Ui,
+                          app: &mut CalcApp,
+                          w: f32,
+                          label: &str,
+                          tip: &str,
+                          color: egui::Color32,
+                          act: &str| {
+                    if ui
+                        .add_sized(
+                            egui::vec2(w, 44.0),
+                            egui::Button::new(egui::RichText::new(label).color(color)),
+                        )
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        match act {
+                            "back" => app.backspace(),
+                            "clear" => app.clear(),
+                            _ => app.insert_at(act, cursor),
+                        }
+                        expr_response.request_focus();
+                    }
+                };
+                for row in [
+                    [
+                        ("7", "digit 7", "7"),
+                        ("8", "digit 8", "8"),
+                        ("9", "digit 9", "9"),
+                        ("÷", "divide — 8 / 2 → 4", "/"),
+                        ("⌫", "backspace (removes function names whole)", "back"),
+                    ],
+                    [
+                        ("4", "digit 4", "4"),
+                        ("5", "digit 5", "5"),
+                        ("6", "digit 6", "6"),
+                        ("×", "multiply — 4 × 5 → 20", "*"),
+                        ("^", "power — 2^10 → 1024", "^"),
+                    ],
+                    [
+                        ("1", "digit 1", "1"),
+                        ("2", "digit 2", "2"),
+                        ("3", "digit 3", "3"),
+                        ("−", "subtract — 5 − 3 → 2", "-"),
+                        ("!", "factorial — 5! → 120", "!"),
+                    ],
+                    [
+                        ("0", "digit 0", "0"),
+                        (".", "decimal point", "."),
+                        ("(", "open parenthesis", "("),
+                        (")", "close parenthesis", ")"),
+                        ("C", "clear the input", "clear"),
+                    ],
+                ] {
+                    ui.horizontal(|ui| {
+                        let w = (ui.available_width() - 4.0 * ui.spacing().item_spacing.x) / 5.0;
+                        for &(label, tip, act) in &row {
+                            let color = if matches!(act, "/" | "*" | "^" | "-" | "!") {
+                                pal.accent
+                            } else if matches!(act, "(" | ")") {
+                                pal.gold
+                            } else if act == "back" || act == "clear" {
+                                pal.bad
+                            } else {
+                                pal.good
+                            };
+                            key(ui, self, w, label, tip, color, act);
+                        }
+                    });
+                }
+
+                ui.add_space(8.0);
+                if ui
+                    .add_sized(
+                        egui::vec2(ui.available_width(), 52.0),
+                        egui::Button::new(egui::RichText::new("＝").size(22.0).color(pal.good)),
+                    )
+                    .on_hover_text("evaluate (same as Enter)")
+                    .clicked()
+                {
+                    self.equals();
+                }
+            });
         });
     }
 }
