@@ -6,6 +6,7 @@
 ## Status
 - `cargo check`: **clean** (0 errors, 0 warnings).
 - `cargo test`: **32 passed / 0 failed** (engine, diff, calc, field, theme tests).
+- Pushed: `origin/master` + tags `v0.1.0`, `v0.2.0` (v0.2.0 = 7 bug fixes + theme/graph + GUI step 1).
 
 ## GUI improvement plan (user request, 2026-07-24)
 1. **Basics — DONE**: checkbox ticks visible; graph opens x −10..10; drag pans with
