@@ -1,14 +1,31 @@
 # Calculator — Progress Log
 
 > AI-made. Resume: read this file, then `cargo check 2>&1 | grep -c '^error'` and `cargo test`.
-> Last updated: 2026-07-24 — v0.1.0 released: pushed to origin/master + tag `v0.1.0`.
+> Last updated: 2026-07-24 — GUI fixes: right-panel clipping, graph overflow, fractal rendering.
 
 ## Status
 - `cargo check`: **clean** (0 errors, 0 warnings).
-- `cargo test`: **6 passed / 0 failed** (basics, deg_mode, errors, functions, formatting, matrices).
+- `cargo test`: **9 passed / 0 failed** (6 engine + 3 field tests).
 - **Pushed**: origin/master + tag `v0.1.0` (github.com/VoidSlayer/calculator).
 - Release binary smoke-tested: one-shot mode, solve, matrices, det, trig, factorial.
 - Dead `src/graph.rs` deleted (superseded by plot.rs).
+- GUI relaunched after fixes (release binary); awaiting user verification of Graph/Fractal/Calc tabs.
+
+## GUI fixes (user-reported, 2026-07-24)
+
+1. **Right panel (history/variables) clipped at both edges** — long `ui.button` texts
+   overflowed the fixed 230px panel. Fixed with `egui::Button::new(..).wrap()` (history entries
+   and variable rows); variable input row now uses `desired_width` (name 60 / expr 80) so it
+   fits the panel.
+2. **Graph curve drawn outside the plot area** — `plot.rs` drew with an unclipped painter;
+   now `ui.painter().with_clip_rect(rect)` so curve/grid/labels clip to the plot rect.
+3. **Fractals "wack"** — `field::mandelbrot` never iterated z→z²+c: it passed the x-coordinate
+   to `escape_color` instead of the escape iteration count (image was just a sine gradient).
+   Rewrote with real iteration + smooth (band-free) coloring via `smooth_iter`;
+   flipped y in mandelbrot/julia/heatmap so math y points up; added `field::parse_complex`
+   ("-0.7 + 0.27i", "0.27i", "1.3", "i") — the old gui.rs parser failed on the default
+   Julia c (split at 'i' left "-0.7+0.27" as the real part → c=0).
+   Added field tests: parse_complex cases, Mandelbrot inside/outside, color-vs-escape-time.
 
 ## Done in this session
 

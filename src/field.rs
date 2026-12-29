@@ -46,10 +46,23 @@ pub fn mandelbrot(
     let dx = (x_max - x_min) / w as f64;
     let dy = (y_max - y_min) / h as f64;
     for py in 0..h {
-        let ci = y_min + py as f64 * dy;
+        // image row 0 is the top of the image => y_max (math y points up)
+        let ci = y_max - py as f64 * dy;
         for px in 0..w {
             let cr = x_min + px as f64 * dx;
-            let (r, g, b) = escape_color(cr, ci, max_iter);
+            let (mut zr, mut zi) = (0.0f64, 0.0f64);
+            let mut it = 0;
+            while it < max_iter && zr * zr + zi * zi < 4.0 {
+                let t = zr * zr - zi * zi + cr;
+                zi = 2.0 * zr * zi + ci;
+                zr = t;
+                it += 1;
+            }
+            let (r, g, b) = if it == max_iter {
+                (10, 8, 30)
+            } else {
+                escape_color(smooth_iter(it, zr, zi), max_iter)
+            };
             f.set(px, py, r, g, b);
         }
     }
@@ -72,7 +85,7 @@ pub fn julia(
     let dx = (x_max - x_min) / w as f64;
     let dy = (y_max - y_min) / h as f64;
     for py in 0..h {
-        let zi = y_min + py as f64 * dy;
+        let zi = y_max - py as f64 * dy;
         for px in 0..w {
             let zr = x_min + px as f64 * dx;
             let (mut xr, mut xi) = (zr, zi);
@@ -86,7 +99,7 @@ pub fn julia(
             let (r, g, b) = if it == max_iter {
                 (10, 8, 30)
             } else {
-                escape_color(it as f64, 0.0, max_iter)
+                escape_color(smooth_iter(it, xr, xi), max_iter)
             };
             f.set(px, py, r, g, b);
         }
@@ -94,14 +107,92 @@ pub fn julia(
     f
 }
 
-fn escape_color(t: f64, _ci: f64, max_iter: u32) -> (u8, u8, u8) {
-    // smooth iteration count -> vaporwave-ish gradient
-    let n = if max_iter == 0 { 1.0 } else { t / max_iter as f64 };
+/// Continuous (smoothed) escape iteration count for band-free coloring.
+fn smooth_iter(it: u32, zr: f64, zi: f64) -> f64 {
+    let log_zn = (zr * zr + zi * zi).ln() / 2.0;
+    let nu = (log_zn.ln() / std::f64::consts::LN_2).max(0.0);
+    it as f64 + 1.0 - nu
+}
+
+fn escape_color(t: f64, max_iter: u32) -> (u8, u8, u8) {
+    // normalized iteration count -> vaporwave-ish gradient
+    let n = if max_iter == 0 { 1.0 } else { (t / max_iter as f64).clamp(0.0, 1.0) };
     let v = n * 6.0;
     let r = (v.sin() * 0.5 + 0.5) * 255.0;
     let g = ((v + 2.0).sin() * 0.5 + 0.5) * 255.0;
     let b = ((v + 4.0).sin() * 0.5 + 0.5) * 255.0;
     (r as u8, g as u8, b as u8)
+}
+
+/// Parse a complex literal like "-0.7 + 0.27i", "0.27i", "1.3", or "i".
+pub fn parse_complex(s: &str) -> (f64, f64) {
+    let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    if s.is_empty() {
+        return (0.0, 0.0);
+    }
+    // split into signed terms at every '+' / '-' (except the leading one)
+    let chars: Vec<char> = s.chars().collect();
+    let mut parts: Vec<&str> = Vec::new();
+    let mut start = 0;
+    for i in 1..chars.len() {
+        if chars[i] == '+' || chars[i] == '-' {
+            parts.push(&s[start..i]);
+            start = i;
+        }
+    }
+    parts.push(&s[start..]);
+    let mut re = 0.0f64;
+    let mut im = 0.0f64;
+    for p in parts {
+        if p.ends_with('i') {
+            let num = p.trim_end_matches('i');
+            im += match num {
+                "" => 1.0,
+                "+" => 1.0,
+                "-" => -1.0,
+                _ => num.parse::<f64>().unwrap_or(0.0),
+            };
+        } else {
+            re += p.parse::<f64>().unwrap_or(0.0);
+        }
+    }
+    (re, im)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_complex_cases() {
+        let (re, im) = parse_complex("-0.7 + 0.27i");
+        assert!((re - -0.7).abs() < 1e-12);
+        assert!((im - 0.27).abs() < 1e-12);
+        assert_eq!(parse_complex("0.27i"), (0.0, 0.27));
+        assert_eq!(parse_complex("1.3"), (1.3, 0.0));
+        assert_eq!(parse_complex("i"), (0.0, 1.0));
+        assert_eq!(parse_complex("-i"), (0.0, -1.0));
+        assert_eq!(parse_complex(""), (0.0, 0.0));
+    }
+
+    #[test]
+    fn mandelbrot_escapes_and_keeps() {
+        // 1x1 fields: c = 0 is inside the set (never escapes), c = 2 escapes.
+        let inside = mandelbrot(1, 1, 0.0, 0.0, 0.0, 0.0, 100);
+        assert_eq!(&inside.pixels[0..3], &[10, 8, 30]);
+        let outside = mandelbrot(1, 1, 2.0, 0.0, 2.0, 0.0, 100);
+        assert_ne!(&outside.pixels[0..3], &[10, 8, 30]);
+    }
+
+    #[test]
+    fn mandelbrot_color_depends_on_escape_time() {
+        // Two points with the same x but different y must be able to differ
+        // (color comes from iteration count, not from x).
+        let f = mandelbrot(1, 2, 0.5, -1.0, 0.5, 1.0, 200);
+        let top = &f.pixels[0..3];
+        let bottom = &f.pixels[4..7];
+        assert_ne!(top, bottom);
+    }
 }
 
 /// Custom heatmap of f(x, y) over a rectangle.
@@ -127,7 +218,7 @@ pub fn heatmap(
     let mut hi = -f64::INFINITY;
     let mut vals = vec![0f64; w * h];
     for py in 0..h {
-        let y = y_min + py as f64 * dy;
+        let y = y_max - py as f64 * dy;
         for px in 0..w {
             let x = x_min + px as f64 * dx;
             let mut v = vars.clone();

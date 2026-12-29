@@ -184,7 +184,7 @@ impl Plot {
         let rect = Rect::from_min_size(rect.min, Vec2::new(rect.width().max(50.0), rect.height().max(50.0)));
         ui.allocate_rect(rect, eframe::egui::Sense::hover());
         let aspect = view.aspect(&rect);
-        let painter = ui.painter();
+        let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, palette.plot_bg);
         // grid
         let (gx, gy) = nice_step((aspect.x_max - aspect.x_min) / 8.0);

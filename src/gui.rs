@@ -291,7 +291,7 @@ impl CalcApp {
                         }
                         let items: Vec<(String, String)> = self.history.iter().cloned().collect();
                         for (expr, result) in items {
-                            if ui.button(format!("{expr} = {result}")).clicked() {
+                            if ui.add(egui::Button::new(format!("{expr} = {result}")).wrap()).clicked() {
                                 self.insert(&result);
                             }
                         }
@@ -303,9 +303,9 @@ impl CalcApp {
                 ui.separator();
 
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.var_name).desired_width(80.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.var_name).desired_width(60.0));
                     ui.label("=");
-                    ui.text_edit_singleline(&mut self.var_expr);
+                    ui.add(egui::TextEdit::singleline(&mut self.var_expr).desired_width(80.0));
                     if ui.button("Set").clicked() {
                         self.set_var();
                     }
@@ -320,7 +320,7 @@ impl CalcApp {
                     let value = self.calc.vars[&name];
                     let value_str = engine::format_num(value);
                     ui.horizontal(|ui| {
-                        if ui.button(format!("{name} = {value_str}")).clicked() {
+                        if ui.add(egui::Button::new(format!("{name} = {value_str}")).wrap()).clicked() {
                             self.insert(&name);
                         }
                         if ui.small_button("×").clicked() {
@@ -703,13 +703,7 @@ impl CalcApp {
                 Some(crate::field::mandelbrot(w, h, x_min, y_min, x_max, y_max, self.fractal_iter))
             }
             FractalKind::Julia => {
-                let (cr, ci) = match parse_complex(&self.fractal_c) {
-                    Some(c) => c,
-                    None => {
-                        self.fractal_err = Some("c must look like -0.7 + 0.27i".into());
-                        return;
-                    }
-                };
+                let (cr, ci) = crate::field::parse_complex(&self.fractal_c);
                 Some(crate::field::julia(w, h, x_min, y_min, x_max, y_max, cr, ci, self.fractal_iter))
             }
             FractalKind::Heatmap => match crate::field::heatmap(
@@ -725,19 +719,6 @@ impl CalcApp {
         self.fractal_field = field;
         self.fractal_err = None;
     }
-}
-
-/// Parse a complex literal like "-0.7 + 0.27i" or "0.3".
-fn parse_complex(s: &str) -> Option<(f64, f64)> {
-    let s = s.trim().replace(" ", "");
-    let (re, im) = if let Some(idx) = s.find('i') {
-        (&s[..idx], s[idx..].trim_start_matches('i'))
-    } else {
-        (&s[..], "0")
-    };
-    let re: f64 = re.parse().ok()?;
-    let im: f64 = im.parse().ok()?;
-    Some((re, im))
 }
 
 /// Run the GUI (blocking).
