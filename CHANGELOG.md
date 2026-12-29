@@ -18,7 +18,7 @@ All notable changes to this project are recorded in this file.
 ### Changed
 - Module split of `engine.rs` / `gui.rs` (pure moves, no behavior
   change, public API preserved via re-exports). Progress in
-  REFACTOR.md:
+  _archive/REFACTOR.md:
   - `engine/error.rs`: `CalcError` + `Display` (step 1/8)
   - `engine/parser.rs`: `Token`, `tokenize`, `Ast`, `Parser` (step 2/8)
   - `engine/matrix.rs`: `Matrix` (step 3/8)

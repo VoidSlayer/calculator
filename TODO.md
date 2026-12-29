@@ -1,13 +1,14 @@
 # TODO
 
 Resume: read this, then `cargo check` and `cargo test`. Old detail is in git history.
+GUI work: read `_shared/egui-notes.md` first.
 
 ## Status
 - cargo check clean; 54 tests pass.
 - v0.3.0 tagged + pushed; CHANGELOG.md kept up to date.
 - 3-plot graph tab + Export PNG (png/rfd deps, export.rs) done.
 - Simpson endpoint fix in integrate() (iterator double-counted i==n).
-- Module split complete (see REFACTOR.md); clippy clean on all targets:
+- Module split complete (see _archive/REFACTOR.md); clippy clean on all targets:
   - [x] engine/error.rs — CalcError, Display
   - [x] engine/parser.rs — Token, tokenize, Ast, Parser
   - [x] engine/matrix.rs — Matrix
@@ -30,11 +31,3 @@ Resume: read this, then `cargo check` and `cargo test`. Old detail is in git his
 - REPL: diff, int, lim, solve, matrix.
 - Cargo.toml description, LICENSE, README.
 
-## egui 0.38 notes
-- Use `egui::Panel` (no SidePanel/TopBottomPanel), `style_of`/`set_style_of`, `Id::unique`.
-- Storage: `get_string`/`set_string` (get_value needs `ron`).
-- `DragValue::range`; `InputState::smooth_scroll_delta()`.
-- `ComboBox` uses `.show_ui`.
-- Per-frame data: `IdTypeMap::insert_temp`/`get_temp` (not insert/get).
-- Headless UI test: `ctx.run_ui(RawInput{..}, |ui| ..)`; clear
-  `out.textures_delta` before dropping; a click = press frame, then release frame.

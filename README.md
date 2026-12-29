@@ -88,7 +88,6 @@ cargo test
 
 ## Known issues
 
-- Inverse trig functions are wrong in DEG mode.
 - Many derivatives are wrong, and limits are unreliable.
 - Some inputs crash the app, such as `pow(2)` or `rank([[0,1]])`.
 - Integrals of functions with singularities can return misleading numbers.
