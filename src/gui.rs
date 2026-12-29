@@ -59,6 +59,8 @@ struct CalcApp {
     var_expr: String,
     var_error: Option<String>,
     focus_expr: bool,
+    // Time (ctx input time) when the result was last copied, for "Copied" feedback.
+    copied_at: Option<f64>,
     // history recall (Up/Down) and cursor placement
     hist_pos: Option<usize>,
     hist_saved: Option<String>,
@@ -115,6 +117,7 @@ impl CalcApp {
             var_expr: String::new(),
             var_error: None,
             focus_expr: true,
+            copied_at: None,
             hist_pos: None,
             hist_saved: None,
             hist_shown: None,
@@ -462,11 +465,27 @@ impl CalcApp {
                         );
                     }
                     Some(Ok(v)) => {
-                        ui.strong(
-                            egui::RichText::new(format!("= {}", engine::format_value(v)))
-                                .size(28.0)
-                                .color(pal.good),
-                        );
+                        let text = engine::format_value(v);
+                        ui.horizontal(|ui| {
+                            ui.strong(
+                                egui::RichText::new(format!("= {text}"))
+                                    .size(28.0)
+                                    .color(pal.good),
+                            );
+                            let copied = self
+                                .copied_at
+                                .map(|t| ui.ctx().input(|i| i.time) - t < 1.0)
+                                .unwrap_or(false);
+                            let resp = ui.small_button(if copied { "Copied" } else { "Copy" });
+                            // Exposed for tests: where the copy button is.
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(egui::Id::unique("calc_copy_btn"), resp.rect)
+                            });
+                            if resp.clicked() {
+                                ui.ctx().copy_text(text);
+                                self.copied_at = Some(ui.ctx().input(|i| i.time));
+                            }
+                        });
                     }
                     Some(Err(e)) => {
                         ui.weak(egui::RichText::new(e.to_string()).color(pal.bad).size(14.0));
@@ -941,4 +960,115 @@ pub fn run() -> Result<(), eframe::Error> {
         ..Default::default()
     };
     eframe::run_native("calculator", options, Box::new(|cc| Ok(Box::new(CalcApp::new(cc)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build a CalcApp without going through `eframe::CreationContext`.
+    fn test_app(expr: &str) -> CalcApp {
+        let mut calc = Calc::new();
+        calc.assign("pi", std::f64::consts::PI);
+        calc.assign("e", std::f64::consts::E);
+        CalcApp {
+            calc,
+            theme: Theme::Dark,
+            tab: Tab::Calc,
+            expr: expr.into(),
+            history: Vec::new(),
+            var_name: String::new(),
+            var_expr: String::new(),
+            var_error: None,
+            focus_expr: false,
+            copied_at: None,
+            hist_pos: None,
+            hist_saved: None,
+            hist_shown: None,
+            pending_cursor: None,
+            plot: crate::plot::Plot::new(),
+            view: crate::plot::View::new(10.0, 10.0),
+            auto_fit: true,
+            solve_expr: "x^2 - 2".into(),
+            solve_a: -10.0,
+            solve_b: 10.0,
+            solve_result: None,
+            mat_a: "[[1, 2], [3, 4]]".into(),
+            mat_b: "[[1, 0], [0, 1]]".into(),
+            mat_result: None,
+            fractal: FractalKind::Mandelbrot,
+            fractal_expr: "x^2 + y^2".into(),
+            fractal_c: "-0.7 + 0.27i".into(),
+            fractal_view: (-2.5, -1.25, 1.0, 1.25),
+            fractal_iter: 120,
+            fractal_field: None,
+            fractal_err: None,
+        }
+    }
+
+    /// Run one frame of the calc tab with the given pointer events.
+    fn frame(ctx: &egui::Context, app: &mut CalcApp, events: Vec<egui::Event>) -> egui::PlatformOutput {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(800.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| app.calc_tab(ui),
+        );
+        out.textures_delta.clear();
+        out.platform_output
+    }
+
+    fn copy_btn_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+        ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("calc_copy_btn")))
+    }
+
+    #[test]
+    fn copy_button_shown_for_valid_result() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("2 + 3");
+        frame(&ctx, &mut app, Vec::new());
+        assert!(copy_btn_rect(&ctx).is_some());
+    }
+
+    #[test]
+    fn copy_button_hidden_for_error_and_empty_input() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("2 +");
+        frame(&ctx, &mut app, Vec::new());
+        assert!(copy_btn_rect(&ctx).is_none());
+
+        let mut app = test_app("");
+        frame(&ctx, &mut app, Vec::new());
+        assert!(copy_btn_rect(&ctx).is_none());
+    }
+
+    #[test]
+    fn copy_button_copies_formatted_result() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("2 + 3");
+        frame(&ctx, &mut app, Vec::new());
+        let pos = copy_btn_rect(&ctx).expect("copy button").center();
+        let click = |pressed: bool| {
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        };
+        frame(&ctx, &mut app, click(true));
+        let out = frame(&ctx, &mut app, click(false));
+        let copied = out.commands.iter()
+            .find_map(|c| match c {
+                egui::OutputCommand::CopyText(t) => Some(t.clone()),
+                _ => None,
+            });
+        assert_eq!(copied, Some("5".to_string()));
+        assert!(app.copied_at.is_some());
+    }
 }
