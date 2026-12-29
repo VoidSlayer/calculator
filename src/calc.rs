@@ -39,7 +39,7 @@ pub fn integrate(
         ));
     }
     let mut sum = fvals[0] + fvals[n];
-    for (i, &v) in fvals.iter().enumerate().skip(1) {
+    for (i, &v) in fvals.iter().enumerate().skip(1).take(n - 1) {
         sum += if i % 2 == 0 { 2.0 * v } else { 4.0 * v };
     }
     Ok(sum * h / 3.0)
