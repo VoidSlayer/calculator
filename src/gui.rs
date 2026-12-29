@@ -166,9 +166,9 @@ impl CalcApp {
                 self.history.truncate(MAX_HISTORY);
                 self.expr = result;
             }
-            Err(e) => {
-                self.expr = format!("error: {e}");
-            }
+            // Keep the user's text on error; the live preview below the
+            // input already shows the error message in red.
+            Err(_e) => {}
         }
     }
 
@@ -488,6 +488,12 @@ impl CalcApp {
                 self.plot.fit_y(&mut view, x0, x1);
             }
             self.plot.render(ui, &mut view, &pal);
+            // Manual panning wins over auto-fit: once the user drags, stop
+            // re-fitting y every frame so vertical drags stick.
+            if self.plot.panned {
+                self.auto_fit = false;
+                self.plot.panned = false;
+            }
             self.view = view;
         });
     }

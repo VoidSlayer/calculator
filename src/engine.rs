@@ -310,10 +310,13 @@ impl Parser {
                 // Function call?
                 if matches!(self.peek(), Some(Token::LParen)) {
                     self.next();
-                    let mut args = vec![self.parse_expr()?];
-                    while matches!(self.peek(), Some(Token::Comma)) {
-                        self.next();
+                    let mut args = Vec::new();
+                    if !matches!(self.peek(), Some(Token::RParen)) {
                         args.push(self.parse_expr()?);
+                        while matches!(self.peek(), Some(Token::Comma)) {
+                            self.next();
+                            args.push(self.parse_expr()?);
+                        }
                     }
                     match self.next() {
                         Some(Token::RParen) => {}
@@ -474,7 +477,8 @@ impl Matrix {
             }
         }
         let mut rank = 0usize;
-        for col in 0..w {
+        // Pivot only over the coefficient columns, never the augmented part.
+        for col in 0..c {
             if rank == n {
                 break;
             }
@@ -491,9 +495,6 @@ impl Matrix {
                 for j in 0..w {
                     m.swap(rank * w + j, p * w + j);
                 }
-            }
-            for j in 0..w {
-                m.swap(rank * w + j, col * w + j);
             }
             let d = m[rank * w + col];
             for j in 0..w {
@@ -751,9 +752,10 @@ fn dom<T: std::fmt::Display>(name: &str, x: T) -> CalcError {
 }
 
 fn trig1(name: &str, a: f64, deg: bool) -> Result<f64, CalcError> {
-    // Hyperbolic functions have no angle unit.
-    let hyper = matches!(name, "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh");
-    let x = if deg && !hyper { a.to_radians() } else { a };
+    // Only the forward trig functions take angle inputs; inverse trig
+    // inputs are ratios, so they are never converted to radians.
+    let angle_in = matches!(name, "sin" | "cos" | "tan" | "sec" | "csc" | "cot");
+    let x = if deg && angle_in { a.to_radians() } else { a };
     let r = match name {
         "sin" => x.sin(),
         "cos" => x.cos(),
@@ -798,7 +800,7 @@ fn trig1(name: &str, a: f64, deg: bool) -> Result<f64, CalcError> {
     // Only inverse trig functions return angles, so only they need a
     // degrees conversion of the result.
     let inverse = matches!(name, "asin" | "acos" | "atan");
-    Ok(if deg && !hyper && inverse { r.to_degrees() } else { r })
+    Ok(if deg && inverse { r.to_degrees() } else { r })
 }
 
 /// Element-wise apply of a 1-arg function to a Value (Num or Mat).
@@ -822,6 +824,19 @@ fn as_num(v: &Value, name: &str) -> Result<f64, CalcError> {
 }
 
 pub fn eval_func(name: &str, args: &[Value], deg: bool) -> Result<Value, CalcError> {
+    // Check arity up front so wrong argument counts return Arity
+    // instead of panicking on args[i].
+    let expected = match name {
+        "pow" | "min" | "max" | "hypot" | "gcd" | "lcm" | "comb" | "perm" | "nthroot" | "solve" => 2,
+        _ => 1,
+    };
+    if args.len() != expected {
+        return Err(CalcError::Arity {
+            func: name.to_string(),
+            expected,
+            got: args.len(),
+        });
+    }
     match name {
         // ---- matrix functions (1 arg) ----
         "det" => {
@@ -978,12 +993,20 @@ pub fn eval_func(name: &str, args: &[Value], deg: bool) -> Result<Value, CalcErr
 // ============================ Formatting ============================
 
 pub fn format_num(n: f64) -> String {
-    if n == n.trunc() && n.abs() < 1e15 {
-        format!("{n:.1}")
-    } else {
-        let s = format!("{n:.6}");
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    if n == 0.0 {
+        return "0".into();
     }
+    // Integers print without a decimal point.
+    if n.is_finite() && n.fract() == 0.0 && n.abs() < 1e15 {
+        return format!("{n:.0}");
+    }
+    // Small or large magnitudes use scientific notation so no
+    // significant digits are lost.
+    if n.abs() < 1e-4 || n.abs() >= 1e15 {
+        return format!("{n:e}");
+    }
+    let s = format!("{n:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 // Binding levels: add=1, mul=2, pow/neg=3, atom=4.
@@ -1233,5 +1256,115 @@ mod tests {
         assert!(evaluate_num("sqrt(-1)", &HashMap::new(), false).is_err());
         assert!(evaluate_num("[[1,2],[3]]", &HashMap::new(), false).is_err());
         assert!(evaluate_num("2 + [1,2]", &HashMap::new(), false).is_err());
+    }
+}
+
+#[cfg(test)]
+mod trig1_tests {
+    use super::*;
+
+    #[test]
+    fn deg_inverse_trig_not_double_converted() {
+        // asin(0.5) = 30 degrees; input is a ratio, not an angle.
+        let d = evaluate_num("asin(0.5)", &HashMap::new(), true).unwrap();
+        assert!((d - 30.0).abs() < 1e-9, "got {d}");
+        let d = evaluate_num("acos(0.5)", &HashMap::new(), true).unwrap();
+        assert!((d - 60.0).abs() < 1e-9, "got {d}");
+        let d = evaluate_num("atan(1)", &HashMap::new(), true).unwrap();
+        assert!((d - 45.0).abs() < 1e-9, "got {d}");
+        // forward trig still converts input to radians
+        let d = evaluate_num("sin(30)", &HashMap::new(), true).unwrap();
+        assert!((d - 0.5).abs() < 1e-12);
+    }
+}
+
+#[cfg(test)]
+mod arity_tests {
+    use super::*;
+
+    fn eval(expr: &str) -> Result<Value, CalcError> {
+        evaluate(expr, &HashMap::new(), false)
+    }
+
+    #[test]
+    fn wrong_arity_returns_error_not_panic() {
+        // pow(2) panics today (args[1] out of bounds)
+        assert!(matches!(eval("pow(2)"), Err(CalcError::Arity { .. })));
+        // 0-arg calls
+        assert!(matches!(eval("sqrt()"), Err(CalcError::Arity { .. })));
+        assert!(matches!(eval("det()"), Err(CalcError::Arity { .. })));
+        assert!(matches!(eval("sin()"), Err(CalcError::Arity { .. })));
+        // too many args
+        assert!(matches!(eval("pow(1,2,3)"), Err(CalcError::Arity { .. })));
+        assert!(matches!(eval("sqrt(1,2)"), Err(CalcError::Arity { .. })));
+        assert!(matches!(eval("gcd(1,2,3)"), Err(CalcError::Arity { .. })));
+        assert!(matches!(eval("det([[1,2],[3,4]],5)"), Err(CalcError::Arity { .. })));
+    }
+
+    #[test]
+    fn correct_arity_still_works() {
+        assert_eq!(eval("pow(2,10)").unwrap(), Value::Num(1024.0));
+        assert_eq!(eval("sqrt(16)").unwrap(), Value::Num(4.0));
+        assert_eq!(eval("gcd(12,18)").unwrap(), Value::Num(6.0));
+        assert_eq!(eval("det([[1,2],[3,4]])").unwrap(), Value::Num(-2.0));
+    }
+}
+
+
+#[cfg(test)]
+mod rref_panic_tests {
+    use super::*;
+
+    #[test]
+    fn rank_wide_row_does_not_panic() {
+        // rank([[0,1]]) panics today (extra row swap reads past the buffer)
+        let m = Matrix::from_rows(vec![vec![0.0, 1.0]]).unwrap();
+        assert_eq!(m.rank(), 1);
+        let m = Matrix::from_rows(vec![vec![0.0, 1.0], vec![0.0, 2.0]]).unwrap();
+        assert_eq!(m.rank(), 1);
+    }
+
+    #[test]
+    fn solve_singular_does_not_panic() {
+        // solve([[1,1],[1,1]], [1,2]) panics today
+        let a = Matrix::from_rows(vec![vec![1.0, 1.0], vec![1.0, 1.0]]).unwrap();
+        let b = Matrix::from_rows(vec![vec![1.0], vec![2.0]]).unwrap();
+        assert!(a.solve(&b).is_err());
+    }
+
+    #[test]
+    fn solve_consistent_still_works() {
+        let a = Matrix::from_rows(vec![vec![2.0, 0.0], vec![0.0, 3.0]]).unwrap();
+        let b = Matrix::from_rows(vec![vec![4.0], vec![9.0]]).unwrap();
+        let x = a.solve(&b).unwrap();
+        assert_eq!(x.data, vec![2.0, 3.0]);
+    }
+}
+
+#[cfg(test)]
+mod format_num_tests {
+    use super::*;
+
+    #[test]
+    fn integers_without_dot() {
+        assert_eq!(format_num(5.0), "5");
+        assert_eq!(format_num(-5.0), "-5");
+        assert_eq!(format_num(0.0), "0");
+        assert_eq!(format_num(123.0), "123");
+        assert_eq!(format_num(1e14), "100000000000000");
+    }
+
+    #[test]
+    fn small_values_not_zero() {
+        let s = format_num(0.0000001);
+        assert_ne!(s, "0", "small value must not display as 0");
+        assert_eq!(s.parse::<f64>().unwrap(), 0.0000001);
+    }
+
+    #[test]
+    fn regular_values_unchanged() {
+        assert_eq!(format_num(2.5), "2.5");
+        assert_eq!(format_num(1.0 / 3.0), "0.333333");
+        assert_eq!(format_num(-0.0001), "-0.0001");
     }
 }

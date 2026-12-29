@@ -25,29 +25,11 @@ impl View {
         }
     }
 
-    pub fn aspect(&self, rect: &Rect) -> Self {
-        // keep equal scale on both axes
-        let xw = self.x_max - self.x_min;
-        let yw = self.y_max - self.y_min;
-        let rect_ar = (rect.width() / rect.height().max(1.0)) as f64;
-        let math_ar = xw / yw.max(1e-12);
-        if rect_ar > math_ar {
-            let nyw = xw / rect_ar;
-            let cy = (self.y_min + self.y_max) / 2.0;
-            Self {
-                y_min: cy - nyw / 2.0,
-                y_max: cy + nyw / 2.0,
-                ..*self
-            }
-        } else {
-            let nxw = yw * rect_ar;
-            let cx = (self.x_min + self.x_max) / 2.0;
-            Self {
-                x_min: cx - nxw / 2.0,
-                x_max: cx + nxw / 2.0,
-                ..*self
-            }
-        }
+    /// The x and y windows map independently onto the rect (no forced
+    /// equal scaling), so the x range the user set is always shown as-is
+    /// and auto-fit y actually fits the curve to the plot height.
+    pub fn aspect(&self, _rect: &Rect) -> Self {
+        *self
     }
 
     pub fn x_to_px(&self, rect: &Rect, x: f64) -> f32 {
@@ -71,6 +53,9 @@ pub struct Plot {
     pub vars: HashMap<String, f64>,
     cache: Option<(String, bool, f64, f64, Vec<Vec<(f64, f64)>>)>,
     pub error: Option<String>,
+    /// Set by `render` when the user dragged the view; the GUI uses it to
+    /// turn auto-fit off so manual panning sticks.
+    pub panned: bool,
 }
 
 impl Plot {
@@ -81,6 +66,7 @@ impl Plot {
             vars: HashMap::new(),
             cache: None,
             error: None,
+            panned: false,
         }
     }
 
@@ -253,6 +239,7 @@ impl Plot {
         let resp = ui.interact(rect, eframe::egui::Id::unique("plot"), eframe::egui::Sense::click_and_drag());
         let mut changed = false;
         if resp.dragged() {
+            self.panned = true;
             let d = resp.drag_delta();
             let dx = -d.x as f64 / rect.width() as f64 * (aspect.x_max - aspect.x_min);
             let dy = d.y as f64 / rect.height() as f64 * (aspect.y_max - aspect.y_min);

@@ -166,19 +166,69 @@ impl Theme {
         v.extreme_bg_color = p.input_bg;
         v.widgets.noninteractive.bg_fill = p.btn;
         v.widgets.noninteractive.bg_stroke = Default::default();
-        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(0.0, p.text);
+        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, p.text);
         v.widgets.inactive.bg_fill = p.btn;
-        v.widgets.inactive.fg_stroke = egui::Stroke::new(0.0, p.text);
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, p.text);
         v.widgets.inactive.bg_stroke = Default::default();
         v.widgets.hovered.bg_fill = p.btn;
         v.widgets.hovered.weak_bg_fill = p.btn;
-        v.widgets.hovered.fg_stroke = egui::Stroke::new(0.0, p.text);
+        v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, p.text);
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, p.accent);
         v.widgets.active.bg_fill = p.btn;
-        v.widgets.active.fg_stroke = egui::Stroke::new(0.0, p.text);
+        v.widgets.active.fg_stroke = egui::Stroke::new(1.0, p.text);
         v.widgets.active.bg_stroke = egui::Stroke::new(1.5, p.accent);
-        v.selection.bg_fill = p.accent;
+        v.selection.bg_fill = p.accent.gamma_multiply(0.25);
         v.selection.stroke = egui::Stroke::new(1.0, p.accent);
         style.visuals = v;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn luminance(c: Color32) -> f64 {
+        let (r, g, b) = (c.r(), c.g(), c.b());
+        (0.2126 * r as f64 + 0.7152 * g as f64 + 0.0722 * b as f64) / 255.0
+    }
+
+    #[test]
+    fn selection_bg_is_dimmed_accent_in_all_themes() {
+        for t in Theme::ALL {
+            let mut style = Style::default();
+            t.apply(&mut style);
+            let p = t.palette();
+            // Selected tab / text selection uses the dimmed accent, not the full accent.
+            assert_eq!(style.visuals.selection.bg_fill, p.accent.gamma_multiply(0.25));
+            assert_ne!(style.visuals.selection.bg_fill, p.accent);
+            // Accent-colored text (selection.stroke) must stay readable on the dimmed bg.
+            assert!(luminance(style.visuals.selection.bg_fill) < luminance(p.accent));
+        }
+    }
+
+    #[test]
+    fn widget_fg_strokes_are_visible_in_all_themes() {
+        // fg_stroke draws checkbox boxes, checkmarks, radio dots, slider handles.
+        for t in Theme::ALL {
+            let mut style = Style::default();
+            t.apply(&mut style);
+            let w = &style.visuals.widgets;
+            assert!(w.noninteractive.fg_stroke.width >= 1.0);
+            assert!(w.inactive.fg_stroke.width >= 1.0);
+            assert!(w.hovered.fg_stroke.width >= 1.0);
+            assert!(w.active.fg_stroke.width >= 1.0);
+        }
+    }
+
+    #[test]
+    fn tab_colors_have_contrast_in_all_themes() {
+        // Inactive tab text (p.text on p.panel) and selected tab text
+        // (accent on dimmed accent) must be distinguishable from their backgrounds.
+        for t in Theme::ALL {
+            let p = t.palette();
+            assert!(luminance(p.text) != luminance(p.panel));
+            let sel_bg = p.accent.gamma_multiply(0.25);
+            assert!(luminance(p.accent) != luminance(sel_bg));
+        }
     }
 }
