@@ -75,7 +75,7 @@ pub fn julia(
         let zi = y_min + py as f64 * dy;
         for px in 0..w {
             let zr = x_min + px as f64 * dx;
-            let mut (xr, xi) = (zr, zi);
+            let (mut xr, mut xi) = (zr, zi);
             let mut it = 0;
             while it < max_iter && xr * xr + xi * xi < 4.0 {
                 let t = xr * xr - xi * xi + cr;

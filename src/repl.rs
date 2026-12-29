@@ -2,7 +2,7 @@
 
 use std::io::{self, BufRead, Write};
 
-use crate::engine::format_num;
+use crate::engine::format_value;
 use crate::Calc;
 
 fn print_help() {
@@ -79,16 +79,22 @@ pub fn run_repl() {
             }
             match calc.eval(rhs.trim()) {
                 Ok(v) => {
-                    calc.assign(&name, v);
-                    println!("{name} = {}", format_num(v));
+                    if let Some(n) = v.as_num() {
+                        calc.assign(&name, n);
+                        println!("{name} = {}", format_value(&v));
+                    } else {
+                        eprintln!("error: only numbers can be assigned to variables");
+                    }
                 }
                 Err(e) => eprintln!("error: {e}"),
             }
         } else {
             match calc.eval(input) {
                 Ok(v) => {
-                    calc.assign("ans", v);
-                    println!("= {}", format_num(v));
+                    if let Some(n) = v.as_num() {
+                        calc.assign("ans", n);
+                    }
+                    println!("= {}", format_value(&v));
                 }
                 Err(e) => eprintln!("error: {e}"),
             }

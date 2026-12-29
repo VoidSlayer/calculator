@@ -262,16 +262,48 @@ impl Parser {
             }
             Some(Token::LBracket) => {
                 self.next();
-                let mut rows = vec![self.parse_expr()?];
-                while matches!(self.peek(), Some(Token::Comma)) {
-                    self.next();
-                    rows.push(self.parse_expr()?);
+                if matches!(self.peek(), Some(Token::LBracket)) {
+                    // Matrix: one [ ... ] group per row.
+                    let mut rows: Vec<Vec<Ast>> = Vec::new();
+                    loop {
+                        match self.next() {
+                            Some(Token::LBracket) => {}
+                            _ => return Err(CalcError::ExpectedToken("[")),
+                        }
+                        let mut cells = vec![self.parse_expr()?];
+                        while matches!(self.peek(), Some(Token::Comma)) {
+                            self.next();
+                            cells.push(self.parse_expr()?);
+                        }
+                        match self.next() {
+                            Some(Token::RBracket) => {}
+                            _ => return Err(CalcError::ExpectedToken("]")),
+                        }
+                        rows.push(cells);
+                        if matches!(self.peek(), Some(Token::Comma)) {
+                            self.next();
+                            continue;
+                        }
+                        break;
+                    }
+                    match self.next() {
+                        Some(Token::RBracket) => {}
+                        _ => return Err(CalcError::ExpectedToken("]")),
+                    }
+                    Ok(Ast::Mat(rows))
+                } else {
+                    // Vector: each element is its own row (column vector).
+                    let mut rows = vec![vec![self.parse_expr()?]];
+                    while matches!(self.peek(), Some(Token::Comma)) {
+                        self.next();
+                        rows.push(vec![self.parse_expr()?]);
+                    }
+                    match self.next() {
+                        Some(Token::RBracket) => {}
+                        _ => return Err(CalcError::ExpectedToken("]")),
+                    }
+                    Ok(Ast::Mat(rows))
                 }
-                match self.next() {
-                    Some(Token::RBracket) => {}
-                    _ => return Err(CalcError::ExpectedToken("]")),
-                }
-                Ok(Ast::Mat(rows))
             }
             Some(Token::Ident(name)) => {
                 self.next();
@@ -428,37 +460,51 @@ impl Matrix {
     /// Gauss-Jordan reduction of `[self | aug]` (aug: `self.rows x k` columns).
     fn rref_aug(&self, aug: &mut Vec<f64>) -> usize {
         let n = self.rows;
+        let c = self.cols;
         let k = aug.len() / n;
-        let mut m = self.data.clone();
+        let w = c + k;
+        // Build [self | aug] as a contiguous n x w matrix.
+        let mut m = Vec::with_capacity(n * w);
+        for i in 0..n {
+            for j in 0..c {
+                m.push(self.data[i * c + j]);
+            }
+            for j in 0..k {
+                m.push(aug[i * k + j]);
+            }
+        }
         let mut rank = 0usize;
-        for col in 0..(n + k) {
+        for col in 0..w {
+            if rank == n {
+                break;
+            }
             let mut p = rank;
             for i in rank..n {
-                if m[i * (n + k) + col].abs() > m[p * (n + k) + col].abs() {
+                if m[i * w + col].abs() > m[p * w + col].abs() {
                     p = i;
                 }
             }
-            if m[p * (n + k) + col].abs() < 1e-12 {
+            if m[p * w + col].abs() < 1e-12 {
                 continue;
             }
             if p != rank {
-                for j in 0..(n + k) {
-                    m.swap(rank * (n + k) + j, p * (n + k) + j);
+                for j in 0..w {
+                    m.swap(rank * w + j, p * w + j);
                 }
             }
-            for j in 0..(n + k) {
-                m.swap(rank * (n + k) + j, col * (n + k) + j);
+            for j in 0..w {
+                m.swap(rank * w + j, col * w + j);
             }
-            let d = m[rank * (n + k) + col];
-            for j in 0..(n + k) {
-                m[rank * (n + k) + j] /= d;
+            let d = m[rank * w + col];
+            for j in 0..w {
+                m[rank * w + j] /= d;
             }
             for i in 0..n {
                 if i != rank {
-                    let f = m[i * (n + k) + col];
+                    let f = m[i * w + col];
                     if f != 0.0 {
-                        for j in 0..(n + k) {
-                            m[i * (n + k) + j] -= f * m[rank * (n + k) + j];
+                        for j in 0..w {
+                            m[i * w + j] -= f * m[rank * w + j];
                         }
                     }
                 }
@@ -467,7 +513,7 @@ impl Matrix {
         }
         for i in 0..n {
             for j in 0..k {
-                aug[i * k + j] = m[i * (n + k) + n + j];
+                aug[i * k + j] = m[i * w + c + j];
             }
         }
         rank
@@ -486,7 +532,7 @@ impl Matrix {
     }
 
     pub fn rank(&self) -> usize {
-        let n = self.rows;
+        let _n = self.rows;
         let mut aug = vec![0.0; 0];
         self.rref_aug(&mut aug)
     }
@@ -625,7 +671,11 @@ pub fn eval_ast(a: &Ast, vars: &HashMap<String, f64>, deg: bool) -> Result<Value
         Ast::Num(n) => Ok(Value::Num(*n)),
         Ast::Ident(s) => match vars.get(s) {
             Some(v) => Ok(Value::Num(*v)),
-            None => Err(CalcError::UnknownIdent(s.clone())),
+            None => match s.as_str() {
+                "pi" => Ok(Value::Num(std::f64::consts::PI)),
+                "e" => Ok(Value::Num(std::f64::consts::E)),
+                _ => Err(CalcError::UnknownIdent(s.clone())),
+            },
         },
         Ast::Neg(x) => Ok(neg(eval_ast(x, vars, deg)?)),
         Ast::Bin(op, l, r) => {
@@ -672,15 +722,22 @@ fn ln_gamma(x: f64) -> f64 {
             - ln_gamma(1.0 - x);
     }
     let z = x - 1.0;
-    let mut s = 0.0;
-    for i in 0..9 {
-        s += C[i] / (z + i as f64 + 1.0);
+    let mut s = C[0];
+    for i in 1..9 {
+        s += C[i] / (z + i as f64);
     }
     let t = z + 7.5;
-    0.5 * std::f64::consts::PI.ln() + (z + 0.5) * t.ln() - t + s.ln()
+    0.5 * (2.0 * std::f64::consts::PI).ln() + (z + 0.5) * t.ln() - t + s.ln()
 }
 
 pub fn gamma(x: f64) -> f64 {
+    if x >= 1.0 && x.fract() == 0.0 && x <= 170.0 {
+        let mut r = 1.0;
+        for i in 2..x as i64 {
+            r *= i as f64;
+        }
+        return r;
+    }
     ln_gamma(x).exp()
 }
 
@@ -738,7 +795,10 @@ fn trig1(name: &str, a: f64, deg: bool) -> Result<f64, CalcError> {
     if r.is_nan() {
         return Err(dom(name, a));
     }
-    Ok(if deg && !hyper { r.to_degrees() } else { r })
+    // Only inverse trig functions return angles, so only they need a
+    // degrees conversion of the result.
+    let inverse = matches!(name, "asin" | "acos" | "atan");
+    Ok(if deg && !hyper && inverse { r.to_degrees() } else { r })
 }
 
 /// Element-wise apply of a 1-arg function to a Value (Num or Mat).
@@ -846,15 +906,12 @@ pub fn eval_func(name: &str, args: &[Value], deg: bool) -> Result<Value, CalcErr
             let a = as_num(&args[0], "gcd")?;
             let b = as_num(&args[1], "gcd")?;
             let (mut m, mut n) = (a.abs().round() as i64, b.abs().round() as i64);
-            if m == 0 {
-                return Ok(Value::Num(n as f64));
-            }
-            while n != 0 {
+            while m != 0 {
                 let r = n % m;
                 n = m;
                 m = r;
             }
-            Ok(Value::Num(m as f64))
+            Ok(Value::Num(n as f64))
         }
         "lcm" => {
             let a = as_num(&args[0], "lcm")?;
@@ -864,15 +921,12 @@ pub fn eval_func(name: &str, args: &[Value], deg: bool) -> Result<Value, CalcErr
             }
             let g = {
                 let (mut m, mut n) = (a.abs().round() as i64, b.abs().round() as i64);
-                if m == 0 {
-                    return Ok(Value::Num(0.0));
-                }
-                while n != 0 {
+                while m != 0 {
                     let r = n % m;
                     n = m;
                     m = r;
                 }
-                m
+                n
             };
             Ok(Value::Num((a.abs().round() / g as f64) * b.abs().round()))
         }
@@ -896,7 +950,7 @@ pub fn eval_func(name: &str, args: &[Value], deg: bool) -> Result<Value, CalcErr
             }
             let mut r = 1.0;
             for i in 0..k as i64 {
-                r *= (n - i as f64);
+                r *= n - i as f64;
             }
             Ok(Value::Num(r))
         }
@@ -955,9 +1009,15 @@ fn show(a: &Ast, ctx: usize) -> String {
     }
 }
 
-fn fmt_node(a: &Ast, ctx: usize) -> String {
+fn fmt_node(a: &Ast, _ctx: usize) -> String {
     match a {
-        Ast::Num(n) => format_num(*n),
+        Ast::Num(n) => {
+            if *n == n.trunc() && n.abs() < 1e15 {
+                format!("{}", *n as i64)
+            } else {
+                format_num(*n)
+            }
+        }
         Ast::Ident(s) => s.clone(),
         Ast::Neg(x) => format!("-{}", show(x, 4)),
         Ast::Bin(op, l, r) => {
@@ -983,14 +1043,29 @@ fn fmt_node(a: &Ast, ctx: usize) -> String {
             match op {
                 '*' => {
                     // pretty: 2x, 2sin(x), xy
-                    let l_atom = matches!(l, Ast::Num(_) | Ast::Ident(_) | Ast::Fact(_) | Ast::Func(_, _) | Ast::Mat(_));
-                    let r_atom = matches!(r, Ast::Ident(_) | Ast::Fact(_) | Ast::Func(_, _) | Ast::Mat(_) | Ast::Neg(_));
-                    if l_atom && r_atom && !matches!(l, Ast::Mat(_)) && !matches!(r, Ast::Mat(_)) {
+                    let l_atom = matches!(&**l, Ast::Num(_) | Ast::Ident(_) | Ast::Fact(_) | Ast::Func(_, _) | Ast::Mat(_));
+                    let r_atom = matches!(&**r, Ast::Ident(_) | Ast::Fact(_) | Ast::Func(_, _) | Ast::Mat(_) | Ast::Neg(_));
+                    if l_atom && r_atom && !matches!(&**l, Ast::Mat(_)) && !matches!(&**r, Ast::Mat(_)) {
+                        let ls = if let Ast::Num(n) = &**l {
+                            if *n == n.trunc() && n.abs() < 1e15 {
+                                format!("{}", *n as i64)
+                            } else {
+                                format_num(*n)
+                            }
+                        } else {
+                            ls
+                        };
                         return format!("{ls}{rs}");
                     }
                     format!("{ls} * {rs}")
                 }
-                _ => format!("{ls} {op} {rs}"),
+                _ => {
+                    if *op == '^' {
+                        format!("{ls}{op}{rs}")
+                    } else {
+                        format!("{ls} {op} {rs}")
+                    }
+                }
             }
         }
         Ast::Func(name, args) => {

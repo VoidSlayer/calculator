@@ -1,8 +1,9 @@
 //! Themes: Dark (default), Vaporwave, AMOLED, Light.
 
-use egui::{Color32, Style, Visuals};
+use eframe::egui;
+use eframe::egui::{Color32, Style, Visuals};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, eframe::serde::Serialize, eframe::serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
     Dark,
     Vaporwave,
@@ -24,6 +25,25 @@ impl Theme {
             Theme::Vaporwave => "Vaporwave",
             Theme::Amodal => "AMOLED",
             Theme::Light => "Light",
+        }
+    }
+
+    /// Persistence-friendly representation (eframe storage is serde-based).
+    pub fn as_u8(self) -> u8 {
+        match self {
+            Theme::Dark => 0,
+            Theme::Vaporwave => 1,
+            Theme::Amodal => 2,
+            Theme::Light => 3,
+        }
+    }
+
+    pub fn from_u8(v: u8) -> Theme {
+        match v {
+            1 => Theme::Vaporwave,
+            2 => Theme::Amodal,
+            3 => Theme::Light,
+            _ => Theme::Dark,
         }
     }
 }
@@ -146,16 +166,16 @@ impl Theme {
         v.extreme_bg_color = p.input_bg;
         v.widgets.noninteractive.bg_fill = p.btn;
         v.widgets.noninteractive.bg_stroke = Default::default();
-        v.widgets.noninteractive.text_color = p.text;
+        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(0.0, p.text);
         v.widgets.inactive.bg_fill = p.btn;
-        v.widgets.inactive.text_color = p.text;
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(0.0, p.text);
         v.widgets.inactive.bg_stroke = Default::default();
         v.widgets.hovered.bg_fill = p.btn;
         v.widgets.hovered.weak_bg_fill = p.btn;
-        v.widgets.hovered.text_color = p.text;
+        v.widgets.hovered.fg_stroke = egui::Stroke::new(0.0, p.text);
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, p.accent);
         v.widgets.active.bg_fill = p.btn;
-        v.widgets.active.text_color = p.text;
+        v.widgets.active.fg_stroke = egui::Stroke::new(0.0, p.text);
         v.widgets.active.bg_stroke = egui::Stroke::new(1.5, p.accent);
         v.selection.bg_fill = p.accent;
         v.selection.stroke = egui::Stroke::new(1.0, p.accent);

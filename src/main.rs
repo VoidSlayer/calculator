@@ -36,7 +36,7 @@ fn main() {
     let input = args.join(" ");
     let calc = Calc::new();
     match calc.eval(&input) {
-        Ok(v) => println!("{}", engine::format_num(v)),
+        Ok(v) => println!("{}", engine::format_value(&v)),
         Err(e) => {
             eprintln!("error: {e}");
             std::process::exit(1);

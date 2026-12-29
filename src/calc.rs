@@ -56,7 +56,7 @@ pub fn limit_expr(
     let mut left: Option<f64> = None;
     let mut right: Option<f64> = None;
     for k in 0..40u32 {
-        let eps = 10f64.powf(-k as f64);
+        let eps = 10f64.powf(-(k as f64));
         if left.is_none() {
             left = f(a - eps).filter(|v| v.is_finite());
         }
@@ -170,9 +170,9 @@ pub fn find_roots(
         prev_y = y;
     }
     // dedupe close roots
-    let mut out = Vec::new();
+    let mut out: Vec<f64> = Vec::new();
     for r in roots {
-        if out.last().map(|p| (p - r).abs() > 1e-6).unwrap_or(true) {
+        if out.last().map(|p| (p - r).abs() > 1e-6_f64).unwrap_or(true) {
             out.push(r);
         }
     }

@@ -86,17 +86,19 @@ impl CalcApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let theme = cc
             .storage
-            .and_then(|s| eframe::get_value(s, "theme"))
+            .and_then(|s| s.get_string("theme"))
+            .and_then(|s| s.parse().ok())
+            .map(Theme::from_u8)
             .unwrap_or(Theme::Dark);
         let mut calc = Calc::new();
         calc.assign("pi", std::f64::consts::PI);
         calc.assign("e", std::f64::consts::E);
-        let ctx = cc.egui_ctx;
-        let mut style = ctx.style().clone();
+        let ctx = cc.egui_ctx.clone();
+        let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
         theme.apply(&mut style);
         style.spacing.interact_size = egui::vec2(44.0, 36.0);
         style.spacing.item_spacing = egui::vec2(6.0, 6.0);
-        ctx.set_style(style);
+        ctx.set_style_of(egui::Theme::Dark, style);
 
         CalcApp {
             calc,
@@ -199,11 +201,11 @@ impl CalcApp {
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
-        let mut style = ctx.style().clone();
+        let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
         self.theme.apply(&mut style);
         style.spacing.interact_size = egui::vec2(44.0, 36.0);
         style.spacing.item_spacing = egui::vec2(6.0, 6.0);
-        ctx.set_style(style);
+        ctx.set_style_of(egui::Theme::Dark, style);
     }
 }
 
@@ -230,26 +232,23 @@ impl eframe::App for CalcApp {
                     ui.radio_value(&mut self.calc.deg_mode, false, "RAD");
                     ui.separator();
                     ui.label(egui::RichText::new("theme").color(pal.muted));
-                    if ui
-                        .add_sized(
-                            egui::vec2(110.0, 24.0),
-                            egui::ComboBox::from_label("").selected_text(self.theme.name()),
-                        )
-                        .opened
-                    {
-                        for t in Theme::ALL {
-                            if ui
-                                .selectable_label(
-                                    self.theme == t,
-                                    egui::RichText::new(t.name()).color(t.palette().accent),
-                                )
-                                .clicked()
-                            {
-                                self.theme = t;
-                                self.apply_theme(ui.ctx());
+                    egui::ComboBox::from_label("")
+                        .selected_text(self.theme.name())
+                        .width(110.0)
+                        .show_ui(ui, |ui| {
+                            for t in Theme::ALL {
+                                if ui
+                                    .selectable_label(
+                                        self.theme == t,
+                                        egui::RichText::new(t.name()).color(t.palette().accent),
+                                    )
+                                    .clicked()
+                                {
+                                    self.theme = t;
+                                    self.apply_theme(ui.ctx());
+                                }
                             }
-                        }
-                    }
+                        });
                 });
             });
         });
@@ -263,7 +262,7 @@ impl eframe::App for CalcApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        eframe::set_value(storage, "theme", &self.theme);
+        storage.set_string("theme", self.theme.as_u8().to_string());
     }
 }
 
@@ -276,7 +275,7 @@ impl CalcApp {
             Some(self.calc.eval(self.expr.trim()))
         };
 
-        egui::SidePanel::right("side")
+        egui::Panel::right("side")
             .resizable(false)
             .min_size(230.0)
             .max_size(420.0)
@@ -455,19 +454,19 @@ impl CalcApp {
                         .hint_text("sin(x) * x"),
                 );
                 if resp.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
-                    self.plot.rebuild(&self.calc.vars, self.calc.deg_mode);
+                    self.sync_plot();
                 }
                 if ui.button("Plot").clicked() {
-                    self.plot.rebuild(&self.calc.vars, self.calc.deg_mode);
+                    self.sync_plot();
                 }
                 if ui.button("Fit").clicked() {
                     self.auto_fit = true;
-                    self.plot.rebuild(&self.calc.vars, self.calc.deg_mode);
+                    self.sync_plot();
                 }
                 if ui.button("Reset").clicked() {
                     self.view = crate::plot::View::new(10.0, 10.0);
                     self.auto_fit = true;
-                    self.plot.rebuild(&self.calc.vars, self.calc.deg_mode);
+                    self.sync_plot();
                 }
                 ui.checkbox(&mut self.auto_fit, "auto-fit y");
                 if let Some(err) = &self.plot.error {
@@ -485,38 +484,18 @@ impl CalcApp {
 
             let mut view = self.view;
             if self.auto_fit {
-                if let Some((lo, hi)) = self.plot.fit_y(&view) {
-                    view.y_center = (lo + hi) / 2.0;
-                    view.y_half = ((hi - lo) / 2.0).max(1e-9);
-                }
+                let (x0, x1) = (view.x_min, view.x_max);
+                self.plot.fit_y(&mut view, x0, x1);
             }
-            let (w, h) = ui.available_size().map(|v| v as usize).max(egui::vec2(10, 10));
-            let image = self.plot.render(&view, w, h, &pal);
-            let img = egui::ColorImage::from_rgba_u8(&image);
-            let resp = ui.add(
-                egui::Image::from_color_image(img).max_size(egui::vec2(w as f32, h as f32)),
-            );
-            // pan (drag) and zoom (wheel / double-click)
-            if resp.interact() {
-                let delta = ui.ctx().input(|i| i.pointer.delta());
-                let scale_x = view.x_half / (w / 2.0);
-                let scale_y = view.y_half / (h / 2.0);
-                view.x_center -= delta.x as f64 * scale_x;
-                view.y_center += delta.y as f64 * scale_y;
-            }
-            let scroll = ui.ctx().input(|i| i.raw_scroll());
-            let dbl = ui.ctx().input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
-            if scroll.y.abs() > 0.01 {
-                let factor = if scroll.y > 0.0 { 0.9 } else { 1.1 };
-                view.x_half *= factor;
-                view.y_half *= factor;
-            }
-            if dbl {
-                view.x_half *= 0.5;
-                view.y_half *= 0.5;
-            }
+            self.plot.render(ui, &mut view, &pal);
             self.view = view;
         });
+    }
+
+    /// Copy the current variables/degree mode into the plot.
+    fn sync_plot(&mut self) {
+        self.plot.vars = self.calc.vars.clone();
+        self.plot.deg = self.calc.deg_mode;
     }
 
     fn solve_tab(&mut self, ui: &mut egui::Ui) {
@@ -538,27 +517,25 @@ impl CalcApp {
                 ui.add(
                     egui::DragValue::new(&mut self.solve_a)
                         .prefix("a =")
-                        .clamp_range(-1e6..=1e6),
+                        .range(-1e6..=1e6),
                 );
                 ui.label("to");
                 ui.add(
                     egui::DragValue::new(&mut self.solve_b)
                         .prefix("b =")
-                        .clamp_range(-1e6..=1e6),
+                        .range(-1e6..=1e6),
                 );
             });
             ui.horizontal(|ui| {
                 if ui.button("Find roots").clicked() {
-                    self.solve_result = Some(match crate::calc::solve_expr(
+                    let roots = crate::calc::solve_expr(
                         &self.solve_expr,
                         self.solve_a,
                         self.solve_b,
                         &self.calc.vars,
                         self.calc.deg_mode,
-                    ) {
-                        Ok(r) => format!("roots: {r}"),
-                        Err(e) => format!("error: {e}"),
-                    });
+                    );
+                    self.solve_result = Some(format!("roots: {roots:?}"));
                 }
                 if ui.button("Integrate").clicked() {
                     self.solve_result = Some(match crate::calc::integrate_expr(
@@ -687,7 +664,7 @@ impl CalcApp {
                 }
                 ui.add(
                     egui::DragValue::new(&mut self.fractal_iter)
-                        .clamp_range(10..=2000)
+                        .range(10..=2000)
                         .prefix("iter"),
                 );
                 if ui.button("Render").clicked() {
@@ -700,9 +677,12 @@ impl CalcApp {
 
             match &self.fractal_field {
                 Some(f) => {
-                    let img = egui::ColorImage::from_rgba_u8(&f.pixels);
+                    let img = egui::ColorImage::from_rgba_unmultiplied([f.w, f.h], &f.pixels);
+                    let tex = ui
+                        .ctx()
+                        .load_texture("fractal", img, egui::TextureOptions::LINEAR);
                     ui.add(
-                        egui::Image::from_color_image(img)
+                        egui::Image::from_texture(&tex)
                             .max_size(egui::vec2(700.0, 500.0)),
                     );
                 }
@@ -735,7 +715,7 @@ impl CalcApp {
             FractalKind::Heatmap => match crate::field::heatmap(
                 w, h, x_min, y_min, x_max, y_max, &self.fractal_expr, &vars, deg,
             ) {
-                (f, Some(e)) => {
+                (_f, Some(e)) => {
                     self.fractal_err = Some(e);
                     return;
                 }
@@ -751,10 +731,9 @@ impl CalcApp {
 fn parse_complex(s: &str) -> Option<(f64, f64)> {
     let s = s.trim().replace(" ", "");
     let (re, im) = if let Some(idx) = s.find('i') {
-        let (re, im) = s.split_at(idx);
-        (re, im.trim_start_matches('i'))
+        (&s[..idx], s[idx..].trim_start_matches('i'))
     } else {
-        (s, "0")
+        (&s[..], "0")
     };
     let re: f64 = re.parse().ok()?;
     let im: f64 = im.parse().ok()?;

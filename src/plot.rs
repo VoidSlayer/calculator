@@ -1,7 +1,7 @@
 //! 1D function plotting with pan/zoom and cached sampling.
 
 use crate::engine;
-use egui::{Color32, Pos2, Rect, Vec2};
+use eframe::egui::{Pos2, Rect, Vec2};
 use std::collections::HashMap;
 
 const SAMPLES: usize = 800;
@@ -29,7 +29,7 @@ impl View {
         // keep equal scale on both axes
         let xw = self.x_max - self.x_min;
         let yw = self.y_max - self.y_min;
-        let rect_ar = rect.width() / rect.height().max(1.0);
+        let rect_ar = (rect.width() / rect.height().max(1.0)) as f64;
         let math_ar = xw / yw.max(1e-12);
         if rect_ar > math_ar {
             let nyw = xw / rect_ar;
@@ -51,16 +51,16 @@ impl View {
     }
 
     pub fn x_to_px(&self, rect: &Rect, x: f64) -> f32 {
-        rect.left() + (x - self.x_min) / (self.x_max - self.x_min) * rect.width()
+        rect.left() + ((x - self.x_min) / (self.x_max - self.x_min)) as f32 * rect.width()
     }
     pub fn y_to_px(&self, rect: &Rect, y: f64) -> f32 {
-        rect.bottom() - (y - self.y_min) / (self.y_max - self.y_min) * rect.height()
+        rect.bottom() - ((y - self.y_min) / (self.y_max - self.y_min)) as f32 * rect.height()
     }
     pub fn px_to_x(&self, rect: &Rect, px: f32) -> f64 {
-        self.x_min + (px - rect.left()) / rect.width() * (self.x_max - self.x_min)
+        self.x_min + (px - rect.left()) as f64 / rect.width() as f64 * (self.x_max - self.x_min)
     }
     pub fn px_to_y(&self, rect: &Rect, py: f32) -> f64 {
-        self.y_min + (rect.bottom() - py) / rect.height() * (self.y_max - self.y_min)
+        self.y_min + ((rect.bottom() - py) / rect.height()) as f64 * (self.y_max - self.y_min)
     }
 }
 
@@ -85,11 +85,11 @@ impl Plot {
     }
 
     /// Sample the function over [x0, x1], splitting at discontinuities.
-    pub fn segments(&mut self, x0: f64, x1: f64) -> &Vec<Vec<(f64, f64)>> {
-        let key = (self.expr.clone(), self.deg, x0, x1);
+    pub fn segments(&mut self, x0: f64, x1: f64) -> Vec<Vec<(f64, f64)>> {
+        let _key = (self.expr.clone(), self.deg, x0, x1);
         if let Some((e, d, a, b, segs)) = &self.cache {
             if *e == self.expr && *d == self.deg && *a == x0 && *b == x1 {
-                return segs;
+                return segs.clone();
             }
         }
         let ast = match engine::parse(&self.expr) {
@@ -97,7 +97,7 @@ impl Plot {
             Err(err) => {
                 self.error = Some(err.to_string());
                 self.cache = Some((self.expr.clone(), self.deg, x0, x1, vec![]));
-                return &self.cache.as_ref().unwrap().4;
+                return vec![];
             }
         };
         let mut segs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
@@ -112,7 +112,7 @@ impl Plot {
                 Err(_) => None,
             };
             match (y, prev) {
-                (Some(y), Some((px, py))) => {
+                (Some(y), Some((_px, py))) => {
                     // break on huge jumps (asymptotes)
                     let jump = (y - py).abs() > 4.0 * (self.y_span_estimate(x0, x1));
                     if jump {
@@ -136,12 +136,12 @@ impl Plot {
             }
         }
         self.error = None;
-        self.cache = Some((self.expr.clone(), self.deg, x0, x1, segs));
-        &self.cache.as_ref().unwrap().4
+        self.cache = Some((self.expr.clone(), self.deg, x0, x1, segs.clone()));
+        segs
     }
 
     fn y_span_estimate(&self, x0: f64, x1: f64) -> f64 {
-        let mut maxy = 1.0;
+        let mut maxy = 1.0f64;
         let h = (x1 - x0) / 64.0;
         let ast = match engine::parse(&self.expr) {
             Ok(a) => a,
@@ -160,7 +160,7 @@ impl Plot {
 
     /// Auto-fit y range for the current x window.
     pub fn fit_y(&mut self, view: &mut View, x0: f64, x1: f64) {
-        let segs = self.segments(x0, x1).clone();
+        let segs = self.segments(x0, x1);
         let mut lo = f64::INFINITY;
         let mut hi = -f64::INFINITY;
         for seg in &segs {
@@ -179,10 +179,10 @@ impl Plot {
     }
 
     /// Render the plot. Returns true if the view changed (pan/zoom).
-    pub fn render(&mut self, ui: &mut egui::Ui, view: &mut View, palette: &crate::theme::Palette) -> bool {
+    pub fn render(&mut self, ui: &mut eframe::egui::Ui, view: &mut View, palette: &crate::theme::Palette) -> bool {
         let rect = ui.available_rect_before_wrap();
         let rect = Rect::from_min_size(rect.min, Vec2::new(rect.width().max(50.0), rect.height().max(50.0)));
-        ui.allocate_rect(rect, egui::Align2::CENTER_CENTER);
+        ui.allocate_rect(rect, eframe::egui::Sense::hover());
         let aspect = view.aspect(&rect);
         let painter = ui.painter();
         painter.rect_filled(rect, 0.0, palette.plot_bg);
@@ -196,15 +196,14 @@ impl Plot {
             let px = aspect.x_to_px(&rect, gx0);
             painter.line_segment(
                 [Pos2::new(px, rect.top()), Pos2::new(px, rect.bottom())],
-                1.0,
-                palette.grid,
+                eframe::egui::Stroke::new(1.0, palette.grid),
             );
             if gx0.abs() > step_x * 1e-6 {
                 painter.text(
                     Pos2::new(px + 2.0, rect.bottom() - 10.0),
-                    egui::Align2::LEFT_CENTER,
+                    eframe::egui::Align2::LEFT_CENTER,
                     format_num_short(gx0),
-                    egui::FontId::monospace(11.0),
+                    eframe::egui::FontId::monospace(11.0),
                     palette.label,
                 );
             }
@@ -215,15 +214,14 @@ impl Plot {
             let py = aspect.y_to_px(&rect, gy0);
             painter.line_segment(
                 [Pos2::new(rect.left(), py), Pos2::new(rect.right(), py)],
-                1.0,
-                palette.grid,
+                eframe::egui::Stroke::new(1.0, palette.grid),
             );
             if gy0.abs() > step_y * 1e-6 {
                 painter.text(
                     Pos2::new(rect.left() + 4.0, py - 8.0),
-                    egui::Align2::LEFT_CENTER,
+                    eframe::egui::Align2::LEFT_CENTER,
                     format_num_short(gy0),
-                    egui::FontId::monospace(11.0),
+                    eframe::egui::FontId::monospace(11.0),
                     palette.label,
                 );
             }
@@ -232,13 +230,11 @@ impl Plot {
         // axes
         painter.line_segment(
             [Pos2::new(rect.left(), aspect.y_to_px(&rect, 0.0)), Pos2::new(rect.right(), aspect.y_to_px(&rect, 0.0))],
-            1.5,
-            palette.axis,
+            eframe::egui::Stroke::new(1.5, palette.axis),
         );
         painter.line_segment(
             [Pos2::new(aspect.x_to_px(&rect, 0.0), rect.top()), Pos2::new(aspect.x_to_px(&rect, 0.0), rect.bottom())],
-            1.5,
-            palette.axis,
+            eframe::egui::Stroke::new(1.5, palette.axis),
         );
         // curve
         for seg in self.segments(aspect.x_min, aspect.x_max) {
@@ -247,15 +243,14 @@ impl Plot {
                 .map(|(x, y)| Pos2::new(aspect.x_to_px(&rect, *x), aspect.y_to_px(&rect, *y)))
                 .collect();
             if pts.len() > 1 {
-                painter.add(egui::Shape::line(
+                painter.add(eframe::egui::Shape::line(
                     pts,
-                    2.0,
-                    palette.curve,
+                    eframe::egui::Stroke::new(2.0, palette.curve),
                 ));
             }
         }
         // interaction: drag to pan, scroll to zoom
-        let resp = ui.interact(rect, ui.id().with("plot"), egui::PointerButton::Primary);
+        let resp = ui.interact(rect, eframe::egui::Id::unique("plot"), eframe::egui::Sense::click_and_drag());
         let mut changed = false;
         if resp.dragged() {
             let d = resp.drag_delta();
@@ -267,8 +262,8 @@ impl Plot {
             view.y_max += dy;
             changed = true;
         }
-        let scroll = resp.scroll_delta();
-        if scroll.y != 0.0 {
+        let scroll = ui.ctx().input(|i| i.smooth_scroll_delta());
+        if resp.hovered() && scroll.y != 0.0 {
             let factor = if scroll.y > 0.0 { 0.85 } else { 1.0 / 0.85 };
             let cx = (view.x_min + view.x_max) / 2.0;
             let cy = (view.y_min + view.y_max) / 2.0;
