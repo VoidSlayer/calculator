@@ -46,13 +46,28 @@ impl View {
     }
 }
 
+/// Cached sample of an expression over a range.
+struct PlotCache {
+    expr: String,
+    deg: bool,
+    x0: f64,
+    x1: f64,
+    segs: Vec<Vec<(f64, f64)>>,
+}
+
 /// Cached 1D plot of an expression in x.
 pub struct Plot {
     pub expr: String,
     pub deg: bool,
     pub vars: HashMap<String, f64>,
-    cache: Option<(String, bool, f64, f64, Vec<Vec<(f64, f64)>>)>,
+    cache: Option<PlotCache>,
     pub error: Option<String>,
+}
+
+impl Default for Plot {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Plot {
@@ -83,17 +98,25 @@ impl Plot {
             self.error = None;
             return Vec::new();
         }
-        let _key = (self.expr.clone(), self.deg, x0, x1);
-        if let Some((e, d, a, b, segs)) = &self.cache {
-            if *e == self.expr && *d == self.deg && *a == x0 && *b == x1 {
-                return segs.clone();
-            }
+        if let Some(c) = &self.cache
+            && c.expr == self.expr
+            && c.deg == self.deg
+            && c.x0 == x0
+            && c.x1 == x1
+        {
+            return c.segs.clone();
         }
         let ast = match engine::parse(&self.expr) {
             Ok(a) => a,
             Err(err) => {
                 self.error = Some(err.to_string());
-                self.cache = Some((self.expr.clone(), self.deg, x0, x1, vec![]));
+                self.cache = Some(PlotCache {
+                    expr: self.expr.clone(),
+                    deg: self.deg,
+                    x0,
+                    x1,
+                    segs: vec![],
+                });
                 return vec![];
             }
         };
@@ -133,7 +156,13 @@ impl Plot {
             }
         }
         self.error = None;
-        self.cache = Some((self.expr.clone(), self.deg, x0, x1, segs.clone()));
+        self.cache = Some(PlotCache {
+            expr: self.expr.clone(),
+            deg: self.deg,
+            x0,
+            x1,
+            segs: segs.clone(),
+        });
         segs
     }
 

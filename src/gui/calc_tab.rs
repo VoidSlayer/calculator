@@ -8,10 +8,8 @@ use crate::engine::{self, CalcError};
 impl CalcApp {
     pub(crate) fn calc_tab(&mut self, ui: &mut egui::Ui) {
         // If the user edited the recalled expression, end the recall session.
-        if let Some(shown) = &self.hist_shown {
-            if self.expr != *shown {
-                self.end_recall();
-            }
+        if let Some(shown) = &self.hist_shown && self.expr != *shown {
+            self.end_recall();
         }
         let pal = self.pal();
         let live: Option<Result<engine::Value, CalcError>> = if self.expr.trim().is_empty() {
@@ -34,7 +32,7 @@ impl CalcApp {
                         if self.history.is_empty() {
                             ui.weak("No calculations yet.");
                         }
-                        let items: Vec<(String, String)> = self.history.iter().cloned().collect();
+                        let items: Vec<(String, String)> = self.history.to_vec();
                         for (expr, result) in items {
                             if ui.add(egui::Button::new(format!("{expr} = {result}")).wrap()).clicked() {
                                 // Restore the expression; the live preview

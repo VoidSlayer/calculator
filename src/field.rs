@@ -160,42 +160,6 @@ pub fn parse_complex(s: &str) -> (f64, f64) {
     (re, im)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_complex_cases() {
-        let (re, im) = parse_complex("-0.7 + 0.27i");
-        assert!((re - -0.7).abs() < 1e-12);
-        assert!((im - 0.27).abs() < 1e-12);
-        assert_eq!(parse_complex("0.27i"), (0.0, 0.27));
-        assert_eq!(parse_complex("1.3"), (1.3, 0.0));
-        assert_eq!(parse_complex("i"), (0.0, 1.0));
-        assert_eq!(parse_complex("-i"), (0.0, -1.0));
-        assert_eq!(parse_complex(""), (0.0, 0.0));
-    }
-
-    #[test]
-    fn mandelbrot_escapes_and_keeps() {
-        // 1x1 fields: c = 0 is inside the set (never escapes), c = 2 escapes.
-        let inside = mandelbrot(1, 1, 0.0, 0.0, 0.0, 0.0, 100);
-        assert_eq!(&inside.pixels[0..3], &[10, 8, 30]);
-        let outside = mandelbrot(1, 1, 2.0, 0.0, 2.0, 0.0, 100);
-        assert_ne!(&outside.pixels[0..3], &[10, 8, 30]);
-    }
-
-    #[test]
-    fn mandelbrot_color_depends_on_escape_time() {
-        // Two points with the same x but different y must be able to differ
-        // (color comes from iteration count, not from x).
-        let f = mandelbrot(1, 2, 0.5, -1.0, 0.5, 1.0, 200);
-        let top = &f.pixels[0..3];
-        let bottom = &f.pixels[4..7];
-        assert_ne!(top, bottom);
-    }
-}
-
 /// Custom heatmap of f(x, y) over a rectangle.
 #[allow(clippy::too_many_arguments)]
 pub fn heatmap(
@@ -250,4 +214,40 @@ pub fn heatmap(
         }
     }
     (f, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_complex_cases() {
+        let (re, im) = parse_complex("-0.7 + 0.27i");
+        assert!((re - -0.7).abs() < 1e-12);
+        assert!((im - 0.27).abs() < 1e-12);
+        assert_eq!(parse_complex("0.27i"), (0.0, 0.27));
+        assert_eq!(parse_complex("1.3"), (1.3, 0.0));
+        assert_eq!(parse_complex("i"), (0.0, 1.0));
+        assert_eq!(parse_complex("-i"), (0.0, -1.0));
+        assert_eq!(parse_complex(""), (0.0, 0.0));
+    }
+
+    #[test]
+    fn mandelbrot_escapes_and_keeps() {
+        // 1x1 fields: c = 0 is inside the set (never escapes), c = 2 escapes.
+        let inside = mandelbrot(1, 1, 0.0, 0.0, 0.0, 0.0, 100);
+        assert_eq!(&inside.pixels[0..3], &[10, 8, 30]);
+        let outside = mandelbrot(1, 1, 2.0, 0.0, 2.0, 0.0, 100);
+        assert_ne!(&outside.pixels[0..3], &[10, 8, 30]);
+    }
+
+    #[test]
+    fn mandelbrot_color_depends_on_escape_time() {
+        // Two points with the same x but different y must be able to differ
+        // (color comes from iteration count, not from x).
+        let f = mandelbrot(1, 2, 0.5, -1.0, 0.5, 1.0, 200);
+        let top = &f.pixels[0..3];
+        let bottom = &f.pixels[4..7];
+        assert_ne!(top, bottom);
+    }
 }

@@ -234,7 +234,7 @@ impl CalcApp {
         }
         let len = self.history.len();
         let pos = match (self.hist_pos, older) {
-            (Some(p), true) => p.saturating_sub(1).max(0),
+            (Some(p), true) => p.saturating_sub(1),
             (Some(p), false) => p.saturating_add(1).min(len),
             (None, _) => 0,
         };

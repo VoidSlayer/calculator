@@ -42,7 +42,22 @@ Keep `engine.rs` and `gui.rs` as parent modules and split them into:
 - [x] Step 4: `engine/functions.rs` — `factorial`, `gamma`, `digamma`, `trig1`, `eval_func` + helpers
 - [x] Step 5: `engine/format.rs` — `format_*` + helpers
 - [x] Step 6: `gui/calc_tab.rs` — `calc_tab`
-- [ ] Step 7: `gui/graph_solve.rs` — `graph_tab`, `sync_plot`, `solve_tab` (+ `render_png`, `export_graph`)
-- [ ] Step 8: `gui/matrix_fractal.rs` — `matrix_tab`, `fractal_tab`, `render_fractal`
-- [ ] Final: `cargo check` 0 warnings, `cargo test` all pass, `cargo clippy` clean,
+- [x] Step 7: `gui/graph_solve.rs` — `graph_tab`, `sync_plot`, `solve_tab` (+ `render_png`, `export_graph`)
+- [x] Step 8: `gui/matrix_fractal.rs` — `matrix_tab`, `fractal_tab`, `render_fractal`
+- [x] Final: `cargo check` 0 warnings, `cargo test` all pass, `cargo clippy` clean,
       `CHANGELOG.md` + `TODO.md` updated, report
+
+## Final verification
+
+- `cargo check`: 0 warnings
+- `cargo test`: 54 passed, 0 failed
+- `cargo clippy --all-targets`: 0 warnings, 0 errors
+- `cargo build` + app launch: OK
+
+## Result
+
+- `engine.rs`: 1418 → 415 lines (facade: re-exports, `Value`, `eval_ast`, public API, tests)
+- `gui.rs`: 1245 → 579 lines (facade: `CalcApp`, `Tab`, `FractalKind`, main impl, `run()`, tests)
+- New modules: `engine/{error,parser,matrix,functions,format}.rs`, `gui/{calc_tab,graph_solve,matrix_fractal}.rs`
+- Public API unchanged (re-exports). Tab methods `pub(crate)` for parent dispatch + tests.
+- 54 tests pass; app builds and launches.

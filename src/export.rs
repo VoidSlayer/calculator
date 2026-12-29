@@ -82,12 +82,10 @@ pub fn save_dialog() -> Option<PathBuf> {
 
 /// Find the font atlas in a textures delta (it lives under `TextureId::default()`).
 fn font_atlas(delta: &eframe::egui::TexturesDelta) -> Option<&ColorImage> {
-    for d in delta.set.get(&TextureId::default())? {
-        match &d.image {
-            ImageData::Color(img) => return Some(img.as_ref()),
-        }
+    let image = &delta.set.get(&TextureId::default())?.first()?.image;
+    match image {
+        ImageData::Color(img) => Some(img.as_ref()),
     }
-    None
 }
 
 /// Rasterize tessellated primitives into an RGBA8 buffer (premultiplied).
@@ -366,12 +364,16 @@ mod tests {
         // The frame fills the whole rect with the plot background, so no
         // pixel should be fully transparent.
         assert!(rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|c| c[3] > 0),
             "expected some opaque pixels");
         // And it should not be a single flat color: the curve and grid add detail.
         let distinct = rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| (c[0], c[1], c[2], c[3]))
             .collect::<std::collections::HashSet<_>>();
         assert!(distinct.len() > 2, "expected grid/curve detail, got {} colors", distinct.len());

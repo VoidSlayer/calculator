@@ -27,6 +27,27 @@ All notable changes to this project are recorded in this file.
   - `engine/format.rs`: `format_num`, `format_ast`, `format_matrix`,
     `format_value` + helpers (step 5/8)
   - `gui/calc_tab.rs`: `calc_tab` (step 6/8)
+  - `gui/graph_solve.rs`: `graph_tab`, `sync_plot`, `solve_tab`,
+    `render_png`, `export_graph` (step 7/8)
+  - `gui/matrix_fractal.rs`: `matrix_tab`, `fractal_tab`,
+    `render_fractal` (step 8/8)
+
+  Split complete: `engine.rs` 1418 → 415 lines, `gui.rs` 1245 → 579 lines;
+  both now thin facades over small focused modules.
+- Clippy clean across all targets (1 error + 11 warnings fixed):
+  - `export.rs`: `font_atlas` used a loop that always returned on the
+    first iteration (`ImageData` has one variant) — now takes the first
+    delta image directly.
+  - `plot.rs`: cache tuple `(String, bool, f64, f64, Vec<Vec<..>>)`
+    factored into a `PlotCache` struct; added `Default for Plot`;
+    removed a dead `let _key` allocation; let-chain for the cache hit.
+  - `engine/functions.rs`: gamma coefficient literals trimmed to
+    f64-exact digit count (bit-identical values).
+  - `gui/calc_tab.rs`: let-chain for the recall check;
+    `history.to_vec()` instead of `iter().cloned().collect()`.
+  - `gui.rs`: dropped redundant `.max(0)` after `saturating_sub(1)`.
+  - `field.rs`: test module moved to end of file.
+  - `export.rs` tests: `as_chunks::<4>()` instead of `chunks_exact(4)`.
 
 ## [0.3.0] - 2026-12-29
 
