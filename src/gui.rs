@@ -67,9 +67,13 @@ struct CalcApp {
     hist_shown: Option<String>,
     pending_cursor: Option<usize>,
     // graph tab
-    plot: crate::plot::Plot,
+    plots: Vec<crate::plot::Plot>,
     view: crate::plot::View,
     auto_fit: bool,
+    /// Last-drawn plot area in screen points; used as the export size.
+    plot_rect: egui::Rect,
+    /// Outcome of the last Export PNG action, shown in the toolbar.
+    export_status: Option<String>,
     // solve tab
     solve_expr: String,
     solve_a: f64,
@@ -122,9 +126,15 @@ impl CalcApp {
             hist_saved: None,
             hist_shown: None,
             pending_cursor: None,
-            plot: crate::plot::Plot::new(),
+            plots: vec![
+                crate::plot::Plot::new(),
+                crate::plot::Plot::empty(),
+                crate::plot::Plot::empty(),
+            ],
             view: crate::plot::View::new(10.0, 10.0),
             auto_fit: true,
+            plot_rect: egui::Rect::NOTHING,
+            export_status: None,
             solve_expr: "x^2 - 2".into(),
             solve_a: -10.0,
             solve_b: 10.0,
@@ -669,17 +679,28 @@ impl CalcApp {
         let pal = self.pal();
         egui::CentralPanel::default().show(ui, |ui| {
             ui.add_space(4.0);
+            let mut needs_sync = false;
+            for (i, plot) in self.plots.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(format!("f{}(x) = ", i + 1)).color(pal.muted));
+                    let resp = ui.add_sized(
+                        egui::vec2(320.0, 32.0),
+                        egui::TextEdit::singleline(&mut plot.expr)
+                            .font(egui::FontId::monospace(15.0))
+                            .hint_text("sin(x) * x"),
+                    );
+                    if resp.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
+                        needs_sync = true;
+                    }
+                    if let Some(err) = &plot.error {
+                        ui.weak(egui::RichText::new(err).color(pal.bad));
+                    }
+                });
+            }
+            if needs_sync {
+                self.sync_plot();
+            }
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("f(x) =").color(pal.muted));
-                let resp = ui.add_sized(
-                    egui::vec2(320.0, 32.0),
-                    egui::TextEdit::singleline(&mut self.plot.expr)
-                        .font(egui::FontId::monospace(15.0))
-                        .hint_text("sin(x) * x"),
-                );
-                if resp.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
-                    self.sync_plot();
-                }
                 if ui.button("Plot").clicked() {
                     self.sync_plot();
                 }
@@ -692,40 +713,78 @@ impl CalcApp {
                     self.auto_fit = true;
                     self.sync_plot();
                 }
-                ui.checkbox(&mut self.auto_fit, "auto-fit y");
-                if let Some(err) = &self.plot.error {
-                    ui.weak(egui::RichText::new(err).color(pal.bad));
+                if ui.button("Export PNG").clicked() {
+                    self.export_status = self.export_graph();
                 }
-            });
-            ui.horizontal(|ui| {
-                ui.weak(
-                    egui::RichText::new(
-                        "drag: pan · wheel: zoom · double-click: zoom in · shift+double-click: zoom out",
-                    )
-                    .color(pal.muted),
-                );
+                ui.checkbox(&mut self.auto_fit, "auto-fit y");
+                if let Some(status) = &self.export_status {
+                    ui.weak(status);
+                }
+                ui.weak(egui::RichText::new("drag: pan · wheel: zoom").color(pal.muted));
             });
 
             let mut view = self.view;
             if self.auto_fit {
                 let (x0, x1) = (view.x_min, view.x_max);
-                self.plot.fit_y(&mut view, x0, x1);
+                crate::plot::fit_y_all(&mut self.plots, &mut view, x0, x1);
             }
-            self.plot.render(ui, &mut view, &pal);
+            let rect = ui.available_rect_before_wrap();
+            let rect = egui::Rect::from_min_size(
+                rect.min,
+                egui::vec2(rect.width().max(50.0), rect.height().max(50.0)),
+            );
+            self.plot_rect = rect;
+            ui.allocate_rect(rect, egui::Sense::hover());
+            crate::plot::draw_frame(ui.painter(), &view, &rect, &pal);
+            for (i, plot) in self.plots.iter_mut().enumerate() {
+                plot.draw_curve(ui.painter(), &view, &rect, pal.curves[i]);
+            }
+            let inter = crate::plot::apply_interaction(ui, &rect, &mut view);
             // Manual panning wins over auto-fit: once the user drags, stop
             // re-fitting y every frame so vertical drags stick.
-            if self.plot.panned {
+            if inter.panned {
                 self.auto_fit = false;
-                self.plot.panned = false;
             }
             self.view = view;
         });
     }
 
-    /// Copy the current variables/degree mode into the plot.
+    /// Render the current plot to PNG bytes at 2x scale.
+    fn render_png(&mut self) -> Result<Vec<u8>, String> {
+        let pal = self.pal();
+        let size = self.plot_rect.size();
+        if size.x < 1.0 || size.y < 1.0 {
+            return Err("Export needs a visible plot area".into());
+        }
+        let w = size.x.round() as u32;
+        let h = size.y.round() as u32;
+        let scale = crate::export::EXPORT_SCALE;
+        let rgba = crate::export::render_rgba(&mut self.plots, &self.view, w, h, &pal, scale)
+            .map_err(|e| format!("Export failed: {e}"))?;
+        crate::export::encode_png(w * scale as u32, h * scale as u32, &rgba)
+            .map_err(|e| format!("PNG encode failed: {e}"))
+    }
+
+    /// Render the current plot to a PNG and save it via a native dialog.
+    /// Returns a status message for the toolbar; `None` if cancelled.
+    fn export_graph(&mut self) -> Option<String> {
+        let png_bytes = match self.render_png() {
+            Ok(p) => p,
+            Err(e) => return Some(e),
+        };
+        let path = crate::export::save_dialog()?;
+        match std::fs::write(&path, &png_bytes) {
+            Ok(()) => Some(format!("Saved {}", path.display())),
+            Err(e) => Some(format!("Save failed: {e}")),
+        }
+    }
+
+    /// Copy the current variables/degree mode into all plots.
     fn sync_plot(&mut self) {
-        self.plot.vars = self.calc.vars.clone();
-        self.plot.deg = self.calc.deg_mode;
+        for plot in &mut self.plots {
+            plot.vars = self.calc.vars.clone();
+            plot.deg = self.calc.deg_mode;
+        }
     }
 
     fn solve_tab(&mut self, ui: &mut egui::Ui) {
@@ -986,9 +1045,15 @@ mod tests {
             hist_saved: None,
             hist_shown: None,
             pending_cursor: None,
-            plot: crate::plot::Plot::new(),
+            plots: vec![
+                crate::plot::Plot::new(),
+                crate::plot::Plot::empty(),
+                crate::plot::Plot::empty(),
+            ],
             view: crate::plot::View::new(10.0, 10.0),
             auto_fit: true,
+            plot_rect: egui::Rect::NOTHING,
+            export_status: None,
             solve_expr: "x^2 - 2".into(),
             solve_a: -10.0,
             solve_b: 10.0,
@@ -1025,6 +1090,23 @@ mod tests {
 
     fn copy_btn_rect(ctx: &egui::Context) -> Option<egui::Rect> {
         ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("calc_copy_btn")))
+    }
+
+    /// Frame the Graph tab instead of the Calc tab.
+    fn graph_frame(ctx: &egui::Context, app: &mut CalcApp, events: Vec<egui::Event>) -> egui::PlatformOutput {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(800.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| app.graph_tab(ui),
+        );
+        out.textures_delta.clear();
+        out.platform_output
     }
 
     #[test]
@@ -1070,5 +1152,94 @@ mod tests {
             });
         assert_eq!(copied, Some("5".to_string()));
         assert!(app.copied_at.is_some());
+    }
+
+    #[test]
+    fn graph_tab_has_three_plots() {
+        let app = test_app("");
+        assert_eq!(app.plots.len(), 3);
+        assert_eq!(app.plots[0].expr, "sin(x)");
+        assert!(app.plots[1].expr.is_empty());
+        assert!(app.plots[2].expr.is_empty());
+    }
+
+    #[test]
+    fn graph_tab_empty_plots_show_no_error() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("");
+        graph_frame(&ctx, &mut app, Vec::new());
+        assert!(app.plots[0].error.is_none());
+        assert!(app.plots[1].error.is_none());
+        assert!(app.plots[2].error.is_none());
+    }
+
+    #[test]
+    fn graph_tab_invalid_expr_shows_error() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("");
+        app.plots[1].expr = "2 +".into();
+        graph_frame(&ctx, &mut app, Vec::new());
+        assert!(app.plots[1].error.is_some());
+        assert!(app.plots[0].error.is_none());
+    }
+
+    #[test]
+    fn graph_tab_auto_fit_covers_all_curves() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("");
+        app.plots[1].expr = "10 * x".into();
+        graph_frame(&ctx, &mut app, Vec::new());
+        // 10*x reaches +/-100 on [-10, 10]; auto-fit must cover it.
+        assert!(app.view.y_max > 100.0, "y_max was {}", app.view.y_max);
+        assert!(app.view.y_min < -100.0, "y_min was {}", app.view.y_min);
+    }
+
+    #[test]
+    fn graph_tab_drag_disables_auto_fit() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("");
+        app.auto_fit = false;
+        graph_frame(&ctx, &mut app, Vec::new());
+        let x0 = app.view.x_min;
+        let press = vec![egui::Event::PointerButton {
+            pos: egui::pos2(400.0, 400.0),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        graph_frame(&ctx, &mut app, press);
+        let move_ev = vec![egui::Event::PointerMoved(egui::pos2(450.0, 400.0))];
+        graph_frame(&ctx, &mut app, move_ev);
+        let release = vec![egui::Event::PointerButton {
+            pos: egui::pos2(450.0, 400.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        graph_frame(&ctx, &mut app, release);
+        assert!(!app.auto_fit);
+        assert!(app.view.x_min < x0, "view should pan left, x_min {} -> {}", x0, app.view.x_min);
+    }
+
+    #[test]
+    fn graph_tab_export_renders_png() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("");
+        // Lay out the graph tab once so the plot area has a size.
+        graph_frame(&ctx, &mut app, Vec::new());
+        assert!(app.plot_rect.width() > 0.0 && app.plot_rect.height() > 0.0);
+        let png = app.render_png().unwrap();
+        let reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
+        assert_eq!(reader.info().width, (app.plot_rect.width().round() as u32) * 2);
+        assert_eq!(reader.info().height, (app.plot_rect.height().round() as u32) * 2);
+        assert!(png.len() > 8);
+    }
+
+    #[test]
+    fn graph_tab_export_without_plot_area_fails() {
+        let mut app = test_app("");
+        assert!(app.plot_rect.size().x < 1.0);
+        let err = app.render_png().unwrap_err();
+        assert!(err.contains("visible plot area"));
     }
 }

@@ -6,8 +6,6 @@ Windows. Rust project (calculator: engine, REPL, eframe GUI).
 - Read TODO.md. Read only the code you need; trim long command output. Keep TODO.md under 40 lines: replace old entries, don't append history.
 
 ## Scope
-- Do only what was asked. No extra features or crates.
-- One step at a time. Stop after each step and wait.
 - Small files, small edits. Don't rewrite whole files.
 
 ## Bugs

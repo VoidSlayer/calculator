@@ -5,3 +5,5 @@ edition = "2024"
 
 [dependencies]
 eframe = "0.38.1"
+png = "0.18.1"
+rfd = "0.18.0"

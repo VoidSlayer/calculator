@@ -66,8 +66,8 @@ pub struct Palette {
     pub grid: Color32,
     pub axis: Color32,
     pub label: Color32,
-    pub curve: Color32,
-    pub curve2: Color32,
+    /// Colors for the three plottable functions, in plot order.
+    pub curves: [Color32; 3],
 }
 
 impl Theme {
@@ -89,8 +89,11 @@ impl Theme {
                 grid: Color32::from_rgb(42, 46, 58),
                 axis: Color32::from_rgb(96, 102, 124),
                 label: Color32::from_rgb(150, 155, 170),
-                curve: Color32::from_rgb(86, 156, 255),
-                curve2: Color32::from_rgb(255, 170, 90),
+                curves: [
+                    Color32::from_rgb(86, 156, 255),
+                    Color32::from_rgb(255, 170, 90),
+                    Color32::from_rgb(120, 220, 120),
+                ],
             },
             Theme::Vaporwave => Palette {
                 bg: Color32::from_rgb(28, 12, 48),
@@ -108,8 +111,11 @@ impl Theme {
                 grid: Color32::from_rgb(90, 50, 140),
                 axis: Color32::from_rgb(160, 110, 200),
                 label: Color32::from_rgb(200, 160, 230),
-                curve: Color32::from_rgb(255, 113, 206),
-                curve2: Color32::from_rgb(0, 255, 247),
+                curves: [
+                    Color32::from_rgb(255, 113, 206),
+                    Color32::from_rgb(0, 255, 247),
+                    Color32::from_rgb(255, 215, 120),
+                ],
             },
             Theme::Amodal => Palette {
                 bg: Color32::from_rgb(4, 4, 8),
@@ -127,8 +133,11 @@ impl Theme {
                 grid: Color32::from_rgb(30, 30, 44),
                 axis: Color32::from_rgb(80, 80, 100),
                 label: Color32::from_rgb(130, 130, 150),
-                curve: Color32::from_rgb(0, 220, 255),
-                curve2: Color32::from_rgb(255, 120, 220),
+                curves: [
+                    Color32::from_rgb(0, 220, 255),
+                    Color32::from_rgb(255, 120, 220),
+                    Color32::from_rgb(0, 255, 140),
+                ],
             },
             Theme::Light => Palette {
                 bg: Color32::from_rgb(244, 246, 250),
@@ -146,8 +155,11 @@ impl Theme {
                 grid: Color32::from_rgb(222, 226, 234),
                 axis: Color32::from_rgb(150, 156, 168),
                 label: Color32::from_rgb(100, 106, 118),
-                curve: Color32::from_rgb(38, 100, 220),
-                curve2: Color32::from_rgb(220, 120, 40),
+                curves: [
+                    Color32::from_rgb(38, 100, 220),
+                    Color32::from_rgb(220, 120, 40),
+                    Color32::from_rgb(20, 150, 80),
+                ],
             },
         }
     }

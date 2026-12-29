@@ -4,6 +4,7 @@
 pub mod calc;
 pub mod diff;
 pub mod engine;
+pub mod export;
 pub mod field;
 pub mod gui;
 pub mod plot;

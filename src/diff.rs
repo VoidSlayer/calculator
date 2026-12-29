@@ -112,7 +112,7 @@ pub fn diff(a: &Ast, var: &str) -> Ast {
                 // bodies below are f'(a0); the chain rule multiplies by d0 once
                 // at the end of this match arm.
                 "ln" => b('/', Ast::Num(1.0), a0.clone()),
-                "log" => b('/', Ast::Num(1.0), b('*', a0.clone(), Ast::Num(2.302585092994046))), // ln 10
+                "log" => b('/', Ast::Num(1.0), b('*', a0.clone(), Ast::Num(std::f64::consts::LN_10))),
                 "sqrt" => b('/', Ast::Num(1.0), b('*', Ast::Num(2.0), f("sqrt", a0.clone()))),
                 "cbrt" => b(
                     '/',

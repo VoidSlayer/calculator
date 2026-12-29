@@ -39,8 +39,8 @@ pub fn integrate(
         ));
     }
     let mut sum = fvals[0] + fvals[n];
-    for i in 1..n {
-        sum += if i % 2 == 0 { 2.0 * fvals[i] } else { 4.0 * fvals[i] };
+    for (i, &v) in fvals.iter().enumerate().skip(1) {
+        sum += if i % 2 == 0 { 2.0 * v } else { 4.0 * v };
     }
     Ok(sum * h / 3.0)
 }
@@ -92,10 +92,8 @@ pub fn limit_expr(
                 // diverges: report sign
                 return Some(Err(v.signum() * f64::INFINITY));
             }
-            if let Some(p) = prev {
-                if (v - p).abs() <= 1e-9 * v.abs().max(1.0) {
-                    return Some(Ok(v));
-                }
+            if let Some(p) = prev && (v - p).abs() <= 1e-9 * v.abs().max(1.0) {
+                return Some(Ok(v));
             }
             prev = Some(v);
         }

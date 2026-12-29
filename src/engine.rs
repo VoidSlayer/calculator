@@ -461,7 +461,7 @@ impl Matrix {
     }
 
     /// Gauss-Jordan reduction of `[self | aug]` (aug: `self.rows x k` columns).
-    fn rref_aug(&self, aug: &mut Vec<f64>) -> usize {
+    fn rref_aug(&self, aug: &mut [f64]) -> usize {
         let n = self.rows;
         let c = self.cols;
         let k = aug.len() / n;
@@ -717,7 +717,7 @@ pub fn eval_ast(a: &Ast, vars: &HashMap<String, f64>, deg: bool) -> Result<Value
 
 fn ln_gamma(x: f64) -> f64 {
     const C: [f64; 9] = [
-        0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765363,
+        0.999_999_999_999_809_9, 676.5203681218851, -1259.1392167224028, 771.323_428_777_653_6,
         -176.61502916214059, 12.507343278686905, -0.13857109526572515, 9.9843695780195716e-6,
         1.5056328901399629e-7,
     ];
@@ -728,8 +728,8 @@ fn ln_gamma(x: f64) -> f64 {
     }
     let z = x - 1.0;
     let mut s = C[0];
-    for i in 1..9 {
-        s += C[i] / (z + i as f64);
+    for (i, &c) in C.iter().enumerate().skip(1) {
+        s += c / (z + i as f64);
     }
     let t = z + 7.5;
     0.5 * (2.0 * std::f64::consts::PI).ln() + (z + 0.5) * t.ln() - t + s.ln()
@@ -960,7 +960,7 @@ pub fn eval_func(name: &str, args: &[Value], deg: bool) -> Result<Value, CalcErr
             if k <= 1024.0 {
                 let mut r = 1.0;
                 for i in 1..=k as i64 {
-                    r = r * (n - k as f64 + i as f64) / i as f64;
+                    r = r * (n - k + i as f64) / i as f64;
                 }
                 Ok(Value::Num(r))
             } else {

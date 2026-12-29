@@ -70,6 +70,7 @@ pub fn mandelbrot(
 }
 
 /// Julia set for z^2 + c with the given complex c.
+#[allow(clippy::too_many_arguments)]
 pub fn julia(
     w: usize,
     h: usize,
@@ -196,6 +197,7 @@ mod tests {
 }
 
 /// Custom heatmap of f(x, y) over a rectangle.
+#[allow(clippy::too_many_arguments)]
 pub fn heatmap(
     w: usize,
     h: usize,
