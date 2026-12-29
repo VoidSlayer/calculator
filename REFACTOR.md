@@ -37,7 +37,7 @@ Keep `engine.rs` and `gui.rs` as parent modules and split them into:
 ## Checklist
 
 - [x] Step 1: `engine/error.rs` — `CalcError`, `Display`
-- [ ] Step 2: `engine/parser.rs` — `Token`, `tokenize`, `Ast`, `Parser`
+- [x] Step 2: `engine/parser.rs` — `Token`, `tokenize`, `Ast`, `Parser`
 - [ ] Step 3: `engine/matrix.rs` — `Matrix`
 - [ ] Step 4: `engine/functions.rs` — `factorial`, `gamma`, `digamma`, `trig1`, `eval_func` + helpers
 - [ ] Step 5: `engine/format.rs` — `format_*` + helpers

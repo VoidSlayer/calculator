@@ -9,7 +9,7 @@ Resume: read this, then `cargo check` and `cargo test`. Old detail is in git his
 - Simpson endpoint fix in integrate() (iterator double-counted i==n).
 - Module split in progress (see REFACTOR.md):
   - [x] engine/error.rs — CalcError, Display
-  - [ ] engine/parser.rs — Token, tokenize, Ast, Parser
+  - [x] engine/parser.rs — Token, tokenize, Ast, Parser
   - [ ] engine/matrix.rs — Matrix
   - [ ] engine/functions.rs — factorial, gamma, digamma, trig1, eval_func
   - [ ] engine/format.rs — format_* + helpers

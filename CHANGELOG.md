@@ -20,6 +20,7 @@ All notable changes to this project are recorded in this file.
   change, public API preserved via re-exports). Progress in
   REFACTOR.md:
   - `engine/error.rs`: `CalcError` + `Display` (step 1/8)
+  - `engine/parser.rs`: `Token`, `tokenize`, `Ast`, `Parser` (step 2/8)
 
 ## [0.3.0] - 2026-12-29
 
