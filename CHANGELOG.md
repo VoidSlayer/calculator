@@ -2,6 +2,32 @@
 
 All notable changes to this project are recorded in this file.
 
+## [0.5.0] - 2026-12-29
+
+### Changed
+- GUI polish across all tabs (egui-ui-design audit):
+  - Top bar is now a single wrapping row: items wrap to a second line
+    in narrow windows instead of clipping, and it fits one line at
+    680px. The Theme combo box has an accessible label.
+  - Primary actions (`=` in Calc, `Render` in Fractal) use the theme's
+    selection (accent) colors so they stand out in every theme.
+  - Fixed-width inputs replaced with responsive widths so they shrink
+    in narrow windows; graph/solve toolbars and the matrix-op and
+    FractalKind button rows now wrap instead of overflowing.
+  - Modernized theme visuals: rounded, bordered widgets with clear
+    hover/active feedback, a soft window shadow, and consistent text
+    sizes (Body 15 / Button 14 / Heading 18 / Small 12 / Mono 14).
+  - Friendlier variable errors ("Names start with a letter or _, then
+    letters/digits/_"; "The value must be a number").
+  - Export status is color-coded by outcome (green "Saved", red on
+    failure); the wording still carries the meaning.
+
+### Added
+- Headless GUI tests: `screenshot_full_app` (renders the full app at
+  680x620 in Dark and Light and asserts no shape is clipped),
+  `top_bar_wraps_at_narrow_width` (400px: no horizontal clip, top bar
+  wraps), and `ascii_full_app` (headless render sanity check).
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
